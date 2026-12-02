@@ -1,4 +1,4 @@
-import { angle, APPROACH, CAR_HALF_LENGTH, pose, position, RING, stopLineInset } from './simulation.mjs?v=bangor-1';
+import { angle, APPROACH, CAR_HALF_LENGTH, pose, position, RING, stopLineInset } from './simulation.mjs?v=bangor-2';
 
 const palette = { grass: '#30463b', curb: '#627367', asphalt: '#263435', accent: '#e5f39d',
   green: '#9ff581', amber: '#ffcc70', red: '#ff6d5d', stop: '#e68861' };

@@ -1,4 +1,4 @@
-import { MILLBROOK } from './towns.mjs?v=bangor-1';
+import { MILLBROOK } from './towns.mjs?v=bangor-2';
 
 export const DT = 1 / 30;
 export const MPH = 0.9;

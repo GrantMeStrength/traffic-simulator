@@ -22,7 +22,8 @@ function town(id, name, width, height, defaultNode, junctions, roads, signals, r
   }).map((lane, id) => ({ ...lane, id }));
   const exits = points.map((_, node) => lanes.filter(lane => lane.from === node));
   const incoming = points.map((_, node) => lanes.filter(lane => lane.to === node));
-  return { id, name, label, width, height, defaultNode, names, points, streets, lanes, exits, incoming, signals, roundabouts,
+  return { id, name, label, width, height, defaultNode, names, points, streets, lanes, exits, incoming,
+    signals: signals ?? points.map((_, node) => node).filter(node => !roundabouts.has(node)), roundabouts,
     fleetSize: fleetSize ?? lanes.length * 2 };
 }
 
@@ -79,6 +80,6 @@ export const BANGOR = town('bangor', 'Bangor', 1220, 900, 2, [
   ['Gray’s Hill', 20, [0, 11]], ['King Street', 20, [1, 13]], ['Central Avenue', 20, [11, 13, 7]],
   ['Brunswick Road', 25, [11, 12]], ['Belfast Road', 30, [12, 8]], ['Abbey Street', 25, [8, 14]],
   ['Castle Park Road', 20, [14, 15, 16]], ['Castle Street', 25, [9, 15]], ['Gransha Road', 25, [10, 16]],
-], [2, 7, 8, 9, 11], [], 72, { driveOnLeft: true, label: 'Bangor, Northern Ireland' });
+], null, [], 72, { driveOnLeft: true, label: 'Bangor, Northern Ireland' });
 
 export const TOWNS = [MILLBROOK, KIRKLAND, BANGOR];

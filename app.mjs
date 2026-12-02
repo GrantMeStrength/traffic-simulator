@@ -1,6 +1,6 @@
-import { DT, MPH, pose, Simulation } from './simulation.mjs?v=bangor-1';
-import { TownMap } from './map.mjs?v=bangor-1';
-import { MILLBROOK, TOWNS } from './towns.mjs?v=bangor-1';
+import { DT, MPH, pose, Simulation } from './simulation.mjs?v=bangor-2';
+import { TownMap } from './map.mjs?v=bangor-2';
+import { MILLBROOK, TOWNS } from './towns.mjs?v=bangor-2';
 
 const get = id => document.getElementById(id);
 const initialTown = new URL(location.href).searchParams.get('town');
@@ -34,6 +34,7 @@ function updateTownControls() {
   schematic.hidden = town === MILLBROOK;
   schematic.textContent = 'Simplified downtown ' + town.name + '. Roads, speeds, and signals are for simulation.';
   get('roundabout-count').parentElement.hidden = town.roundabouts.size === 0;
+  get('stop-legend').hidden = town.signals.length + town.roundabouts.size === town.points.length;
   get('yield-legend').hidden = town.roundabouts.size === 0;
   selection.replaceChildren(new Option('Select an object', ''));
   choices('Junctions', town.names.map((name, i) => [name, 'node:' + i]));
