@@ -1,4 +1,4 @@
-function town(id, name, width, height, defaultNode, junctions, roads, signals, roundaboutNodes, fleetSize) {
+function town(id, name, width, height, defaultNode, junctions, roads, signals, roundaboutNodes, fleetSize, { driveOnLeft = false, label = name } = {}) {
   const names = junctions.map(([label]) => label);
   const points = junctions.map(([, x, y]) => [x, y]);
   const roundabouts = new Set(roundaboutNodes);
@@ -15,14 +15,14 @@ function town(id, name, width, height, defaultNode, junctions, roads, signals, r
     return directions.map(([from, to]) => {
       const start = points[from], end = points[to];
       const dx = end[0] - start[0], dy = end[1] - start[1];
-      return { from, to, start, end, street: street.id, horizontal: Math.abs(dx) >= Math.abs(dy),
+      return { from, to, start, end, side: driveOnLeft ? -1 : 1, street: street.id, horizontal: Math.abs(dx) >= Math.abs(dy),
         length: Math.hypot(dx, dy), angle: Math.atan2(dy, dx),
         startsAtRoundabout: roundabouts.has(from), endsAtRoundabout: roundabouts.has(to) };
     });
   }).map((lane, id) => ({ ...lane, id }));
   const exits = points.map((_, node) => lanes.filter(lane => lane.from === node));
   const incoming = points.map((_, node) => lanes.filter(lane => lane.to === node));
-  return { id, name, width, height, defaultNode, names, points, streets, lanes, exits, incoming, signals, roundabouts,
+  return { id, name, label, width, height, defaultNode, names, points, streets, lanes, exits, incoming, signals, roundabouts,
     fleetSize: fleetSize ?? lanes.length * 2 };
 }
 
@@ -60,4 +60,25 @@ export const KIRKLAND = town('kirkland', 'Kirkland', 1240, 900, 6, [
   ['State Street', 20, [14, 18]], ['2nd Avenue South', 20, [17, 18, 19]],
 ], [4, 6, 8, 13, 15], [], 76);
 
-export const TOWNS = [MILLBROOK, KIRKLAND];
+// The outer streets join the city approaches into a closed simulation network.
+export const BANGOR = town('bangor', 'Bangor', 1220, 900, 2, [
+  ['Queen’s Parade & Gray’s Hill', 170, 349], ['Queen’s Parade & King Street', 379, 306],
+  ['Main Street & High Street', 626, 310], ['High Street & Seacliff Road', 830, 269],
+  ['Seacliff Road & Clifton Road', 1084, 224], ['Clifton Road & Holborn Avenue', 1081, 459],
+  ['High Street & Bingham Street', 831, 407], ['Main Street & Hamilton Road', 607, 490],
+  ['Main Street & Abbey Street', 555, 681], ['Hamilton Road & Castle Street', 836, 577],
+  ['Hamilton Road & Gransha Road', 1065, 671], ['Gray’s Hill & Brunswick Road', 210, 547],
+  ['Brunswick Road & Belfast Road', 333, 713], ['King Street & Central Avenue', 388, 471],
+  ['Abbey Street & Castle Park Road', 594, 826], ['Castle Street & Castle Park Road', 825, 826],
+  ['Gransha Road & Ward Park', 1061, 826],
+], [
+  ['Queen’s Parade', 20, [0, 1, 2]], ['Seacliff Road', 25, [3, 4]],
+  ['High Street', 20, [2, 6, 3]], ['Clifton Road', 25, [4, 5]],
+  ['Holborn Avenue', 20, [5, 6]], ['Main Street', 20, [2, 7, 8]],
+  ['Hamilton Road', 25, [7, 9, 10]], ['Bingham Street', 20, [6, 9]],
+  ['Gray’s Hill', 20, [0, 11]], ['King Street', 20, [1, 13]], ['Central Avenue', 20, [11, 13, 7]],
+  ['Brunswick Road', 25, [11, 12]], ['Belfast Road', 30, [12, 8]], ['Abbey Street', 25, [8, 14]],
+  ['Castle Park Road', 20, [14, 15, 16]], ['Castle Street', 25, [9, 15]], ['Gransha Road', 25, [10, 16]],
+], [2, 7, 8, 9, 11], [], 72, { driveOnLeft: true, label: 'Bangor, Northern Ireland' });
+
+export const TOWNS = [MILLBROOK, KIRKLAND, BANGOR];

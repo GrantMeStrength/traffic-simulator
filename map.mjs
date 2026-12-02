@@ -1,4 +1,4 @@
-import { angle, APPROACH, CAR_HALF_LENGTH, pose, position, RING, stopLineInset } from './simulation.mjs?v=towns-1';
+import { angle, APPROACH, CAR_HALF_LENGTH, pose, position, RING, stopLineInset } from './simulation.mjs?v=bangor-1';
 
 const palette = { grass: '#30463b', curb: '#627367', asphalt: '#263435', accent: '#e5f39d',
   green: '#9ff581', amber: '#ffcc70', red: '#ff6d5d', stop: '#e68861' };
@@ -32,6 +32,8 @@ export class TownMap {
     c.fillRect(0, 0, worldWidth, height);
     if (this.town.id === 'kirkland') {
       this.drawKirkland(c);
+    } else if (this.town.id === 'bangor') {
+      this.drawBangor(c);
     } else {
       this.drawLandmarks(c);
       this.drawBlocks(c);
@@ -124,7 +126,7 @@ export class TownMap {
         const nx = -Math.sin(direction), ny = Math.cos(direction);
         const stop = position(lane, lane.length - stopLineInset(roundabouts.has(node)));
         line(c, [stop[0] - nx * 5, stop[1] - ny * 5], [stop[0] + nx * 5, stop[1] + ny * 5], '#bbc4aa', 1);
-        const px = stop[0] + nx * 15, py = stop[1] + ny * 15;
+        const px = stop[0] + nx * 15 * lane.side, py = stop[1] + ny * 15 * lane.side;
         if (roundabouts.has(node)) {
           c.save(); c.translate(px, py); c.rotate(direction - Math.PI / 2);
           c.fillStyle = '#ead6a0'; c.beginPath();
@@ -173,6 +175,62 @@ export class TownMap {
       }
       circle(c, x, lampY, 3.2, state === active ? palette[state] : off[state]);
     }
+  }
+
+  drawBangor(c) {
+    const { width, height } = this.town;
+    c.fillStyle = '#394f43';
+    c.fillRect(0, 0, width, height);
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(width, 0); c.lineTo(width, 128);
+    c.bezierCurveTo(1065, 137, 1014, 176, 850, 194);
+    c.bezierCurveTo(748, 202, 697, 264, 596, 255);
+    c.bezierCurveTo(503, 249, 394, 221, 297, 254);
+    c.bezierCurveTo(184, 286, 114, 309, 0, 279);
+    c.closePath(); c.fillStyle = '#315e6b'; c.fill();
+
+    line(c, [285, 264], [318, 133], '#9da68e', 11);
+    line(c, [318, 133], [556, 133], '#9da68e', 10);
+    line(c, [613, 253], [613, 158], '#a8a88d', 10);
+    for (const x of [365, 415, 465, 515]) {
+      line(c, [x, 136], [x, 214], '#b0a380', 4);
+      for (const y of [154, 178, 201]) roundRect(c, x + 5, y, 8, 15, 2, '#cbdcce');
+    }
+    label(c, 'BANGOR MARINA', 457, 239, '#e2eedb', 'bold 13px monospace');
+    label(c, 'BELFAST LOUGH', 907, 105, '#b4d2c7', '600 17px monospace');
+    label(c, 'N ↑', 1148, 68, '#d9e4cd', 'bold 15px monospace');
+
+    const blocks = [[246, 359, 100, 102], [414, 345, 157, 95], [654, 336, 135, 47],
+      [654, 421, 136, 92], [868, 309, 147, 88], [270, 538, 258, 108], [640, 613, 149, 70]];
+    for (const [index, [x, y, w, h]] of blocks.entries()) {
+      roundRect(c, x, y, w, h, 7, '#526356');
+      for (let i = 0; i < 6; i++) {
+        const rw = (w - 29) / 3, rx = x + 7 + (i % 3) * (rw + 5);
+        const ry = y + 6 + Math.floor(i / 3) * h / 2, rh = Math.min(32, h / 2 - 10);
+        roundRect(c, rx + 3, ry + 3, rw, rh, 2, '#37483c');
+        roundRect(c, rx, ry, rw, rh, 2, ['#a48169', '#a59779', '#87938b'][(index + i) % 3]);
+      }
+    }
+    for (const [x, y, w, h, name] of [
+      [626, 711, 148, 92, 'CASTLE PARK'], [858, 680, 169, 117, 'WARD PARK'],
+    ]) {
+      roundRect(c, x, y, w, h, 12, '#587752');
+      line(c, [x + 14, y + h - 17], [x + w - 15, y + 18], '#a6ad89', 4);
+      for (let i = 0; i < 11; i++) {
+        const tx = x + 12 + i * 37 % (w - 25), ty = y + 10 + i * 17 % (h - 20);
+        circle(c, tx + 2, ty + 3, 7, '#3d573d');
+        circle(c, tx, ty, 6.5, '#779266');
+      }
+      label(c, name, x + w / 2, y + 20, '#ecedd8', 'bold 11px monospace');
+    }
+    roundRect(c, 675, 754, 52, 22, 3, '#ad9475');
+    roundRect(c, 687, 748, 13, 19, 2, '#c2ae88');
+    label(c, 'BANGOR CASTLE', 700, 787, '#ecedd8', '600 8px monospace');
+    for (let x = 53; x < 364; x += 10) line(c, [x, 766], [x, 784], '#758275', 3);
+    for (const y of [770, 780]) line(c, [51, y], [380, y], '#a0a99b', 1.5);
+    roundRect(c, 229, 770, 103, 11, 3, '#4f7473');
+    for (const x of [240, 255, 270, 285, 300, 315]) roundRect(c, x, 773, 7, 5, 1, '#ecd8a3');
+    roundRect(c, 362, 752, 125, 28, 5, '#998668');
+    label(c, 'BANGOR STATION', 424, 766, '#222e24', 'bold 10px monospace');
   }
 
   drawKirkland(c) {

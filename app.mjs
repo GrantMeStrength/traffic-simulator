@@ -1,6 +1,6 @@
-import { DT, MPH, pose, Simulation } from './simulation.mjs?v=towns-1';
-import { TownMap } from './map.mjs?v=towns-1';
-import { MILLBROOK, TOWNS } from './towns.mjs?v=towns-1';
+import { DT, MPH, pose, Simulation } from './simulation.mjs?v=bangor-1';
+import { TownMap } from './map.mjs?v=bangor-1';
+import { MILLBROOK, TOWNS } from './towns.mjs?v=bangor-1';
 
 const get = id => document.getElementById(id);
 const initialTown = new URL(location.href).searchParams.get('town');
@@ -19,7 +19,7 @@ const details = get('details');
 let running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let selected = 'node:' + town.defaultNode;
 const townPicker = get('town');
-for (const choice of TOWNS) townPicker.add(new Option(choice.name, choice.id));
+for (const choice of TOWNS) townPicker.add(new Option(choice.label, choice.id));
 function choices(name, options) {
   const group = document.createElement('optgroup');
   group.label = name;
@@ -30,7 +30,9 @@ function updateTownControls() {
   townPicker.value = town.id;
   get('town-name').textContent = town.name;
   document.title = town.name + ' · Traffic Simulator';
-  get('schematic').hidden = town.id !== 'kirkland';
+  const schematic = get('schematic');
+  schematic.hidden = town === MILLBROOK;
+  schematic.textContent = 'Simplified downtown ' + town.name + '. Roads, speeds, and signals are for simulation.';
   get('roundabout-count').parentElement.hidden = town.roundabouts.size === 0;
   get('yield-legend').hidden = town.roundabouts.size === 0;
   selection.replaceChildren(new Option('Select an object', ''));

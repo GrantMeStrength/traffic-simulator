@@ -1,4 +1,4 @@
-import { MILLBROOK } from './towns.mjs?v=towns-1';
+import { MILLBROOK } from './towns.mjs?v=bangor-1';
 
 export const DT = 1 / 30;
 export const MPH = 0.9;
@@ -25,7 +25,8 @@ export function position(lane, distance) {
   const [x, y] = lane.start;
   const [endX, endY] = lane.end;
   const dx = (endX - x) / lane.length, dy = (endY - y) / lane.length;
-  return [x + dx * distance - dy * 7.5, y + dy * distance + dx * 7.5];
+  const offset = lane.side * 7.5;
+  return [x + dx * distance - dy * offset, y + dy * distance + dx * offset];
 }
 
 export function angle(lane) {
