@@ -1,4 +1,4 @@
-import { DT, MPH, NAMES, Simulation, STREETS } from './simulation.mjs';
+import { DT, MPH, NAMES, ROUNDABOUT, Simulation, STREETS } from './simulation.mjs';
 import { TownMap } from './map.mjs';
 
 const get = id => document.getElementById(id);
@@ -8,7 +8,7 @@ const map = new TownMap(canvas);
 const selection = get('selection');
 const details = get('details');
 let running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-let selected = 'node:4';
+let selected = 'node:' + ROUNDABOUT;
 
 selection.add(new Option('Select an object', ''));
 function choices(name, options) {
@@ -32,6 +32,7 @@ function refresh() {
   get('queue').textContent = sim.queued;
   get('average').textContent = sim.average.toFixed(1);
   get('crossings').textContent = sim.crossings + ' junction crossings';
+  get('roundabout-count').textContent = sim.roundaboutTrips + ' roundabout trips';
   get('time').textContent = [Math.floor(sim.elapsed / 60), Math.floor(sim.elapsed % 60)].map(n => String(n).padStart(2, '0')).join(':');
   const [kind, id] = selected.split(':');
   if (kind === 'node' && sim.timings.has(+id)) {
@@ -79,7 +80,8 @@ function select(value) {
     bindRange('limit', 'mph', value => { sim.limits[id] = value; });
   } else if (kind === 'node') {
     const signal = sim.timings.get(id);
-    details.innerHTML = `<h3>${NAMES[id]}</h3>` + (signal ? `<div class="phase"><span id="ew"></span><span id="ns"></span><span id="remaining"></span></div>` +
+    details.innerHTML = `<h3>${NAMES[id]}</h3>` + (id === ROUNDABOUT ?
+      '<p>Drivers yield to traffic already on the roundabout and wait for room to exit.</p>' : signal ? `<div class="phase"><span id="ew"></span><span id="ns"></span><span id="remaining"></span></div>` +
       range('East–west green', 'green-ew', signal.horizontal, 5, 50, 1, 's') +
       range('North–south green', 'green-ns', signal.vertical, 5, 50, 1, 's') :
       '<p><strong>All-way stop.</strong> Drivers stop, then yield to earlier arrivals that have room to exit.</p>');

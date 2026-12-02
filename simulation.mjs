@@ -3,7 +3,13 @@ export const HEIGHT = 600;
 export const DT = 1 / 30;
 export const MPH = 0.9;
 export const RADIUS = 17;
-export const NAMES = ['Mill & West', 'Mill & High', 'Mill & East', 'Market & West', 'Market & High', 'Market & East', 'Station & West', 'Station & High', 'Station & East'];
+export const ROUNDABOUT = 4;
+export const RING = 43;
+export const APPROACH = 60;
+const MERGE = 17;
+const TAU = 2 * Math.PI;
+export const junctionRadius = node => node === ROUNDABOUT ? APPROACH : RADIUS;
+export const NAMES = ['Mill & West', 'Mill & High', 'Mill & East', 'Market & West', 'Market Square Roundabout', 'Market & East', 'Station & West', 'Station & High', 'Station & East'];
 export const POINTS = NAMES.map((_, i) => [92 + i % 3 * 308, 82 + Math.floor(i / 3) * 218]);
 const roadNames = ['Mill Lane', 'Market Street', 'Station Road', 'West Road', 'High Street', 'East Road'];
 export const STREETS = roadNames.flatMap((name, index) => [0, 1].map(segment => {
@@ -16,7 +22,7 @@ export const LANES = STREETS.flatMap(street => [[street.from, street.to], [stree
   length: Math.floor(from / 3) === Math.floor(to / 3) ? 308 : 218,
 })));
 export const EXITS = POINTS.map((_, node) => LANES.filter(lane => lane.from === node));
-export const SIGNALS = [1, 4, 7];
+export const SIGNALS = [1, 3, 7];
 
 export function position(lane, distance) {
   const [x, y] = POINTS[lane.from];
@@ -30,6 +36,40 @@ export function angle(lane) {
   return Math.atan2(endY - y, endX - x);
 }
 
+function wrap(angle) {
+  return (angle % TAU + TAU) % TAU;
+}
+
+function ringRoute(car) {
+  const entry = angle(car.lane) + Math.PI - 0.19;
+  const exit = angle(car.next) + 0.19;
+  return { entry, exit, arc: wrap(entry - exit) * RING };
+}
+
+function ringAngle(car, route = ringRoute(car)) {
+  return route.entry - Math.max(0, Math.min(route.arc, car.crossing - MERGE)) / RING;
+}
+
+function ringPoint(heading) {
+  const [x, y] = POINTS[ROUNDABOUT];
+  return [x + RING * Math.cos(heading), y + RING * Math.sin(heading)];
+}
+
+function interpolate(a, b, progress) {
+  return a.map((value, i) => value + (b[i] - value) * progress);
+}
+
+function roundaboutPosition(car, distance, route) {
+  const entry = ringPoint(route.entry), exit = ringPoint(route.exit);
+  if (distance < MERGE) {
+    const start = position(car.lane, car.lane.length - APPROACH);
+    return interpolate(start, entry, Math.max(0, distance) / MERGE);
+  }
+  if (distance <= MERGE + route.arc) return ringPoint(route.entry - (distance - MERGE) / RING);
+  const end = position(car.next, APPROACH);
+  return interpolate(exit, end, Math.min(1, (distance - MERGE - route.arc) / MERGE));
+}
+
 function turnPosition(car, t) {
   t = Math.max(0, Math.min(1, t));
   const a = position(car.lane, car.lane.length - RADIUS);
@@ -40,6 +80,12 @@ function turnPosition(car, t) {
 
 export function pose(car) {
   if (car.crossing === null) return [...position(car.lane, car.distance), angle(car.lane)];
+  if (car.lane.to === ROUNDABOUT) {
+    const route = ringRoute(car);
+    const a = roundaboutPosition(car, car.crossing - 0.2, route);
+    const b = roundaboutPosition(car, car.crossing + 0.2, route);
+    return [...roundaboutPosition(car, car.crossing, route), Math.atan2(b[1] - a[1], b[0] - a[0])];
+  }
   const a = turnPosition(car, car.crossing - 0.01), b = turnPosition(car, car.crossing + 0.01);
   return [...turnPosition(car, car.crossing), Math.atan2(b[1] - a[1], b[0] - a[0])];
 }
@@ -55,9 +101,10 @@ export class Simulation {
     this.seed = 42;
     this.elapsed = 0;
     this.crossings = 0;
+    this.roundaboutTrips = 0;
     this.cars = Array.from({ length: 48 }, (_, i) => {
       const lane = LANES[i * 7 % LANES.length];
-      return { id: i + 1, lane, next: this.chooseExit(lane), distance: lane.length * (i < LANES.length ? 0.31 : 0.70),
+      return { id: i + 1, lane, next: this.chooseExit(lane), distance: Math.min(lane.length - junctionRadius(lane.to) - 6, Math.max(junctionRadius(lane.from) + 5, lane.length * (i < LANES.length ? 0.31 : 0.70))),
         speed: 10 + this.random() * 6, pace: 0.85 + this.random() * 0.17, accel: 6 + this.random() * 6,
         gap: 16 + this.random() * 8, mode: 'normal', crossing: null, arrived: null, wait: 0 };
     });
@@ -99,10 +146,12 @@ export class Simulation {
 
   advance() {
     this.elapsed += DT;
+    const circulating = [];
     const lanes = new Map(), occupied = new Set(), reservedExits = new Set(), heads = new Map(), leaders = new Map();
     for (const car of this.cars) {
       if (car.crossing !== null) {
-        occupied.add(car.lane.to);
+        if (car.lane.to === ROUNDABOUT) circulating.push({ id: car.id, heading: ringAngle(car) });
+        else occupied.add(car.lane.to);
         reservedExits.add(car.next.id);
       } else {
         if (!lanes.has(car.lane.id)) lanes.set(car.lane.id, []);
@@ -122,9 +171,13 @@ export class Simulation {
       candidates.sort((a, b) => (a.arrived ?? Infinity) - (b.arrived ?? Infinity) || a.id - b.id);
       const phase = this.phase(node);
       for (const car of candidates) {
-        if (car.mode === 'broken' || car.distance < car.lane.length - RADIUS - 0.35 ||
-            reservedExits.has(car.next.id) || lanes.get(car.next.id)?.some(next => next.distance <= RADIUS + 30)) continue;
-        if (phase ? (car.lane.horizontal ? phase.ew : phase.ns) !== 'green' :
+        if (car.mode === 'broken' || car.distance < car.lane.length - junctionRadius(node) - 0.35 ||
+            reservedExits.has(car.next.id) || lanes.get(car.next.id)?.some(next => next.distance <= junctionRadius(node) + 22)) continue;
+        if (node === ROUNDABOUT) {
+          const { entry } = ringRoute(car);
+          if (circulating.some(other => wrap(other.heading - entry) * RING < 43 ||
+              wrap(entry - other.heading) * RING < 25)) continue;
+        } else if (phase ? (car.lane.horizontal ? phase.ew : phase.ns) !== 'green' :
             car.arrived === null || this.elapsed - car.arrived < 0.85) continue;
         admitted.add(car.id);
         reservedExits.add(car.next.id);
@@ -134,12 +187,20 @@ export class Simulation {
     for (const car of this.cars) {
       if (car.mode === 'broken') continue;
       if (car.crossing !== null) {
+        const node = car.lane.to;
+        const inRoundabout = node === ROUNDABOUT;
         car.speed = Math.min(15, car.speed + 14 * DT);
-        car.crossing += car.speed * DT / (2 * RADIUS);
-        if (car.crossing >= 1) {
+        let finish = 1;
+        if (inRoundabout) {
+          finish = this.advanceRoundabout(car, circulating);
+        } else {
+          car.crossing += car.speed * DT / (2 * RADIUS);
+        }
+        if (car.crossing >= finish) {
+          if (inRoundabout) this.roundaboutTrips++;
           car.lane = car.next;
           car.next = this.chooseExit(car.lane);
-          car.distance = RADIUS;
+          car.distance = junctionRadius(node);
           car.crossing = car.arrived = null;
           this.crossings++;
         }
@@ -152,8 +213,20 @@ export class Simulation {
     }
   }
 
+  advanceRoundabout(car, circulating) {
+    const route = ringRoute(car);
+    const heading = ringAngle(car, route);
+    const front = circulating.reduce((gap, other) => other.id === car.id ? gap :
+      Math.min(gap, wrap(heading - other.heading) * RING), Infinity);
+    const distance = Math.min(car.speed * DT, Math.max(0, front - 17));
+    car.speed = distance / DT;
+    car.crossing += distance;
+    if (car.speed < 1) car.wait += DT;
+    return MERGE * 2 + route.arc;
+  }
+
   followLane(car, ahead) {
-    const stop = car.lane.length - RADIUS;
+    const stop = car.lane.length - junctionRadius(car.lane.to);
     let boundary = stop;
     const cruise = this.limits[car.lane.street] * MPH * car.pace * (car.mode === 'speeding' ? 1.65 : 1);
     const phase = this.phase(car.lane.to);
