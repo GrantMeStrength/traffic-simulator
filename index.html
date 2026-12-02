@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Experiment with speed limits, signal timing, and breakdowns in a small closed-loop town.">
+  <title>Millbrook · Traffic Simulator</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div><p class="eyebrow">TRAFFIC SIMULATOR</p><h1>Millbrook<span>.</span></h1></div>
+      <div class="playback" aria-label="Simulation controls">
+        <button id="play" class="primary" type="button">Ⅱ &nbsp; Pause</button>
+        <label class="rate">Speed
+          <select id="rate" aria-label="Simulation speed">
+            <option value="1">1×</option><option value="2">2×</option><option value="4">4×</option>
+          </select>
+        </label>
+        <button id="restart" type="button" title="Restart traffic with the same settings">↻ &nbsp; Restart</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <section class="map-panel" aria-labelledby="map-title">
+        <div class="map-header">
+          <h2 id="map-title">Town map</h2>
+          <span id="status"><i></i> Live simulation</span>
+        </div>
+        <canvas id="map" width="800" height="600" aria-label="Top-down map of Millbrook. Use Choose on map in the inspector to select a road, junction, or car without a pointer."></canvas>
+        <div class="map-footer">
+          <span><i class="signal-key"></i> Signal</span>
+          <span><i class="stop-key"></i> All-way stop</span>
+          <span><i class="incident-key"></i> Breakdown</span>
+          <span>Click a road, junction, or car.</span>
+        </div>
+      </section>
+      <aside aria-label="Traffic statistics and controls">
+        <section class="panel">
+          <h2>Town traffic</h2>
+          <dl class="stats">
+            <div><dt>Cars</dt><dd id="count">48</dd></div>
+            <div><dt>Queued</dt><dd id="queue">0</dd></div>
+            <div><dt>Avg mph</dt><dd id="average">0</dd></div>
+          </dl>
+          <div class="foot"><span id="crossings">0 junction crossings</span><time id="time" aria-label="Simulation time">00:00</time></div>
+        </section>
+        <section class="panel inspector">
+          <div class="inspector-header"><h2>Inspector</h2><button id="reset-settings" type="button">Restore defaults</button></div>
+          <label class="pick">Choose on map<select id="selection"></select></label>
+          <div id="details"></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
