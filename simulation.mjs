@@ -18,7 +18,9 @@ const junctionRadius = node => isRoundabout(node) ? APPROACH : RADIUS;
 export const stopLineInset = node => junctionRadius(node) + (isRoundabout(node) ? 2 : 3);
 export const stoppingDistance = lane => lane.length - stopLineInset(lane.to) - CAR_HALF_LENGTH - STOP_CLEARANCE;
 const mergeEntryLength = MERGE + stopLineInset(ROUNDABOUT) - APPROACH + CAR_HALF_LENGTH + STOP_CLEARANCE;
-const crossingLength = RADIUS + stopLineInset(0) + CAR_HALF_LENGTH + STOP_CLEARANCE;
+const PATH_SAMPLES = 48;
+const PATH_CLEARANCE = 16;
+const TURN_GAP = 17;
 const junctions = [
   ['Mill & West', 92, 82], ['Mill & High', 400, 82], ['Mill & East', 708, 82],
   ['Market & West', 92, 300], ['Market Square Roundabout', 400, 300], ['Market & East', 708, 300],
@@ -51,14 +53,6 @@ export const EXITS = POINTS.map((_, node) => LANES.filter(lane => lane.from === 
 export const SIGNALS = [1, 3, 7, 11, 14, 17];
 const isStraight = (first, second) => Math.cos(angle(first) - angle(second)) > 0.99999;
 
-function canShareGreen(car, crossing) {
-  if (!isStraight(car.lane, car.next) || !isStraight(crossing.lane, crossing.next)) return false;
-  if (car.lane.id === crossing.lane.id) {
-    return crossing.mode !== 'broken' && crossing.crossing * crossingLength >= ENTRY_HEADWAY;
-  }
-  // Opposing straight-through cars have separate lanes across the junction.
-  return Math.cos(angle(car.lane) - angle(crossing.lane)) < -0.99999;
-}
 
 export function position(lane, distance) {
   const [x, y] = POINTS[lane.from];
@@ -113,8 +107,98 @@ function turnPosition(car, t) {
   // Parallel incoming and outgoing lanes share a centerline through this junction.
   if (isStraight(car.lane, car.next)) return interpolate(a, c, t);
 
-  const b = POINTS[car.lane.to];
+  const ux = Math.cos(angle(car.lane)), uy = Math.sin(angle(car.lane));
+  const vx = Math.cos(angle(car.next)), vy = Math.sin(angle(car.next));
+  const dx = c[0] - a[0], dy = c[1] - a[1];
+  const determinant = ux * vy - uy * vx;
+  const incoming = (dx * vy - dy * vx) / determinant;
+  const outgoing = (ux * dy - uy * dx) / determinant;
+  // Where the lane centrelines meet, the arc stays on the correct side of the junction.
+  const b = incoming > 0 && outgoing > 0
+    ? [a[0] + ux * incoming, a[1] + uy * incoming]
+    : POINTS[car.lane.to];
   return a.map((v, i) => (1 - t) ** 2 * v + 2 * (1 - t) * t * b[i] + t ** 2 * c[i]);
+}
+
+function createMovement(lane, next) {
+  let length = 0;
+  const samples = Array.from({ length: PATH_SAMPLES + 1 }, (_, index) => {
+    const point = turnPosition({ lane, next }, index / PATH_SAMPLES);
+    return { point, distance: 0 };
+  });
+  for (let index = 1; index < samples.length; index++) {
+    const [x, y] = samples[index].point, [u, v] = samples[index - 1].point;
+    length += Math.hypot(x - u, y - v);
+    samples[index].distance = length;
+  }
+  return { samples, length, gap: isStraight(lane, next) ? MIN_GAP : TURN_GAP, clearAfter: new Map() };
+}
+
+const movementKey = ({ lane, next }) => lane.id * LANES.length + next.id;
+const movements = new Map();
+for (const lane of LANES) {
+  if (isRoundabout(lane.to)) continue;
+  for (const next of EXITS[lane.to].filter(next => next.to !== lane.from)) {
+    movements.set(movementKey({ lane, next }), createMovement(lane, next));
+  }
+}
+
+function movementPosition(movement, fraction) {
+  const distance = Math.max(0, Math.min(1, fraction)) * movement.length;
+  const { samples } = movement;
+  let low = 0, high = samples.length - 1;
+  while (low + 1 < high) {
+    const middle = (low + high) >> 1;
+    if (samples[middle].distance < distance) low = middle;
+    else high = middle;
+  }
+  const a = samples[low], b = samples[high];
+  return interpolate(a.point, b.point, (distance - a.distance) / (b.distance - a.distance));
+}
+
+function pathClearances(path, leaderKey, leadingPath) {
+  if (path.clearAfter.has(leaderKey)) return path.clearAfter.get(leaderKey);
+
+  let clearance = 0;
+  const clearances = path.samples.map(({ point: [x, y] }) => {
+    for (let index = leadingPath.samples.length - 1; index >= 0; index--) {
+      const [u, v] = leadingPath.samples[index].point;
+      if (Math.hypot(x - u, y - v) < PATH_CLEARANCE) {
+        clearance = Math.max(clearance, leadingPath.samples[index + 1]?.distance ?? Infinity);
+        break;
+      }
+    }
+    return clearance;
+  });
+  path.clearAfter.set(leaderKey, clearances);
+  return clearances;
+}
+
+function requiredClearance(car, leader) {
+  const key = movementKey(car), leaderKey = movementKey(leader);
+  const path = movements.get(key), leadingPath = movements.get(leaderKey);
+  if (key === leaderKey) return path.gap + 1;
+  if (path.gap === MIN_GAP && leadingPath.gap === MIN_GAP &&
+      Math.cos(angle(car.lane) - angle(leader.lane)) < -0.99999) return 0;
+  const clearances = pathClearances(path, leaderKey, leadingPath);
+  // Followers from the same approach share the entrance, then diverge. Check the
+  // rest of their path as they move. Cross traffic must clear the whole path.
+  return car.lane.id === leader.lane.id ? clearances[1] : clearances.at(-1);
+}
+
+function sharedApproachLimit(leader, path) {
+  const leaderKey = movementKey(leader), leadingPath = movements.get(leaderKey);
+  const progress = leader.crossing * leadingPath.length;
+  const clearances = pathClearances(path, leaderKey, leadingPath);
+  const conflict = clearances.findIndex(distance => distance > progress);
+  return conflict < 0 ? Infinity : path.samples[Math.max(0, conflict - 1)].distance;
+}
+
+function canShareGreen(car, leader) {
+  const clearance = requiredClearance(car, leader);
+  if (clearance === 0) return true;
+  if (leader.mode === 'broken' && movementKey(car) === movementKey(leader)) return false;
+  return leader.crossing * movements.get(movementKey(leader)).length >= clearance;
 }
 
 export function pose(car) {
@@ -125,8 +209,10 @@ export function pose(car) {
     const b = roundaboutPosition(car, car.crossing + 0.2, route);
     return [...roundaboutPosition(car, car.crossing, route), Math.atan2(b[1] - a[1], b[0] - a[0])];
   }
-  const a = turnPosition(car, car.crossing - 0.01), b = turnPosition(car, car.crossing + 0.01);
-  return [...turnPosition(car, car.crossing), Math.atan2(b[1] - a[1], b[0] - a[0])];
+  const movement = movements.get(movementKey(car));
+  const a = movementPosition(movement, car.crossing - 0.01);
+  const b = movementPosition(movement, car.crossing + 0.01);
+  return [...movementPosition(movement, car.crossing), Math.atan2(b[1] - a[1], b[0] - a[0])];
 }
 
 export class Simulation {
@@ -192,7 +278,7 @@ export class Simulation {
       if (car.crossing !== null) {
         if (!crossingsByNode.has(car.lane.to)) crossingsByNode.set(car.lane.to, []);
         crossingsByNode.get(car.lane.to).push({
-          id: car.id, lane: car.lane, next: car.next, crossing: car.crossing, mode: car.mode, speed: car.speed,
+          id: car.id, lane: car.lane, next: car.next, crossing: car.crossing, enteredAt: car.enteredAt, mode: car.mode, speed: car.speed,
         });
         if (isRoundabout(car.lane.to)) {
           if (!circulating.has(car.lane.to)) circulating.set(car.lane.to, []);
@@ -220,8 +306,8 @@ export class Simulation {
       for (const car of candidates) {
         if (car.mode === 'broken' || car.distance < stoppingDistance(car.lane) - 0.35) continue;
         const exiting = exitTraffic.get(car.next.id);
-        const flowingStraight = phase && isStraight(car.lane, car.next) && exiting?.speed >= 5;
-        if (exiting && exiting.distance <= junctionRadius(node) + 22 && !flowingStraight) continue;
+        const exitMoving = phase && exiting?.speed >= 5;
+        if (exiting && exiting.distance <= junctionRadius(node) + 22 && !exitMoving) continue;
         if (isRoundabout(node)) {
           if (crossing.some(other => other.next.id === car.next.id)) continue;
           const { entry } = ringRoute(car);
@@ -259,6 +345,7 @@ export class Simulation {
         }
       } else if (admitted.has(car.id)) {
         car.crossing = 0;
+        car.enteredAt = this.elapsed;
         car.speed = Math.max(6, Math.min(15, car.speed));
       } else {
         const ahead = leaders.get(car.id) ?? this.crossingLeader(car, crossingsByNode.get(car.lane.to));
@@ -268,26 +355,33 @@ export class Simulation {
   }
 
   crossingLeader(car, vehicles) {
-    if (!vehicles || !this.timings.has(car.lane.to) || !isStraight(car.lane, car.next)) return;
-    const leader = vehicles.reduce((nearest, other) => {
-      if (other.lane.id !== car.lane.id || other.next.id !== car.next.id) return nearest;
-      return !nearest || other.crossing < nearest.crossing ? other : nearest;
-    }, null);
-    if (leader) {
-      return { distance: stoppingDistance(car.lane) + leader.crossing * crossingLength, speed: leader.speed };
+    if (!vehicles || !this.timings.has(car.lane.to)) return;
+    let nearest;
+    for (const other of vehicles) {
+      if (other.lane.id !== car.lane.id) continue;
+      const length = movements.get(movementKey(other)).length;
+      const clearance = Math.min(length, requiredClearance(car, other));
+      const distance = stoppingDistance(car.lane) + other.crossing * length - Math.max(0, clearance - ENTRY_HEADWAY);
+      if (!nearest || distance < nearest.distance) nearest = { distance, speed: other.speed };
     }
+    return nearest;
   }
 
   advanceCrossing(car, vehicles, exitDistance = Infinity) {
-    const distance = car.crossing * crossingLength;
-    let available = crossingLength + exitDistance - RADIUS - MIN_GAP;
+    const key = movementKey(car);
+    const path = movements.get(key);
+    const { length, gap } = path;
+    const distance = car.crossing * length;
+    let available = length + exitDistance - RADIUS - MIN_GAP;
     for (const other of vehicles) {
-      if (other.lane.id === car.lane.id && other.crossing > car.crossing) {
-        available = Math.min(available, other.crossing * crossingLength - MIN_GAP);
-      }
+      if (other.lane.id !== car.lane.id || other.enteredAt >= car.enteredAt) continue;
+      const boundary = movementKey(other) === key
+        ? other.crossing * length - gap
+        : sharedApproachLimit(other, path);
+      available = Math.min(available, boundary);
     }
     const travel = Math.min(car.speed * DT, Math.max(0, available - distance));
-    car.crossing = (distance + travel) / crossingLength;
+    car.crossing = (distance + travel) / length;
     car.speed = travel / DT;
     if (car.speed < 1) car.wait += DT;
   }

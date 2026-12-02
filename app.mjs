@@ -1,5 +1,5 @@
-import { DT, HEIGHT, isRoundabout, MPH, NAMES, POINTS, pose, ROUNDABOUT, Simulation, STREETS, WIDTH } from './simulation.mjs';
-import { TownMap } from './map.mjs';
+import { DT, HEIGHT, isRoundabout, MPH, NAMES, POINTS, pose, ROUNDABOUT, Simulation, STREETS, WIDTH } from './simulation.mjs?v=green-flow-2';
+import { TownMap } from './map.mjs?v=green-flow-2';
 
 const get = id => document.getElementById(id);
 let sim = new Simulation();
