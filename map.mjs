@@ -1,4 +1,4 @@
-import { angle, APPROACH, EXITS, HEIGHT, POINTS, pose, position, RING, ROUNDABOUT, STREETS, WIDTH } from './simulation.mjs';
+import { angle, APPROACH, CAR_HALF_LENGTH, EXITS, HEIGHT, POINTS, pose, position, RING, ROUNDABOUT, stopLineInset, STREETS, WIDTH } from './simulation.mjs';
 
 const palette = { grass: '#30463b', curb: '#627367', asphalt: '#263435', accent: '#e5f39d',
   green: '#9ff581', amber: '#ffcc70', red: '#ff6d5d', stop: '#e68861' };
@@ -94,7 +94,7 @@ export class TownMap {
       const phase = sim.phase(node);
       for (const lane of EXITS[node]) {
         const direction = angle(lane);
-        const [sx, sy] = position(lane, node === ROUNDABOUT ? APPROACH + 2 : 20);
+        const [sx, sy] = position(lane, stopLineInset(node));
         // The incoming approach is across the centreline from the outgoing lane.
         const nx = -Math.sin(direction), ny = Math.cos(direction);
         const stop = [sx - nx * 15, sy - ny * 15];
@@ -125,7 +125,7 @@ export class TownMap {
       c.translate(x, y);
       c.rotate(heading);
       roundRect(c, -6, -3.5, 14, 8, 2.5, '#182322');
-      roundRect(c, -6.5, -3.8, 13, 7.6, 2.5, color);
+      roundRect(c, -CAR_HALF_LENGTH, -3.8, CAR_HALF_LENGTH * 2, 7.6, 2.5, color);
       roundRect(c, -1.5, -2.8, 3.5, 5.6, 1, '#334748');
       c.fillStyle = '#fff4c0';
       c.fillRect(5, -2.4, 1, 1.3); c.fillRect(5, 1.1, 1, 1.3);
