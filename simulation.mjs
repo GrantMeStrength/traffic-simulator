@@ -10,6 +10,8 @@ export const RING = 43;
 export const APPROACH = 60;
 export const CAR_HALF_LENGTH = 6.5;
 const STOP_CLEARANCE = 2;
+const MIN_GAP = 15;
+const ENTRY_HEADWAY = MIN_GAP + 1;
 const MERGE = 17;
 const TAU = 2 * Math.PI;
 const junctionRadius = node => isRoundabout(node) ? APPROACH : RADIUS;
@@ -48,6 +50,15 @@ export const LANES = STREETS.flatMap(street => [[street.from, street.to], [stree
 export const EXITS = POINTS.map((_, node) => LANES.filter(lane => lane.from === node));
 export const SIGNALS = [1, 3, 7, 11, 14, 17];
 const isStraight = (first, second) => Math.cos(angle(first) - angle(second)) > 0.99999;
+
+function canShareGreen(car, crossing) {
+  if (!isStraight(car.lane, car.next) || !isStraight(crossing.lane, crossing.next)) return false;
+  if (car.lane.id === crossing.lane.id) {
+    return crossing.mode !== 'broken' && crossing.crossing * crossingLength >= ENTRY_HEADWAY;
+  }
+  // Opposing straight-through cars have separate lanes across the junction.
+  return Math.cos(angle(car.lane) - angle(crossing.lane)) < -0.99999;
+}
 
 export function position(lane, distance) {
   const [x, y] = POINTS[lane.from];
@@ -175,14 +186,18 @@ export class Simulation {
   advance() {
     this.elapsed += DT;
     const circulating = new Map();
-    const lanes = new Map(), occupied = new Set(), reservedExits = new Set(), heads = new Map(), leaders = new Map();
+    const lanes = new Map(), crossingsByNode = new Map(), heads = new Map(), leaders = new Map();
+    const exitTraffic = new Map();
     for (const car of this.cars) {
       if (car.crossing !== null) {
+        if (!crossingsByNode.has(car.lane.to)) crossingsByNode.set(car.lane.to, []);
+        crossingsByNode.get(car.lane.to).push({
+          id: car.id, lane: car.lane, next: car.next, crossing: car.crossing, mode: car.mode, speed: car.speed,
+        });
         if (isRoundabout(car.lane.to)) {
           if (!circulating.has(car.lane.to)) circulating.set(car.lane.to, []);
           circulating.get(car.lane.to).push({ id: car.id, heading: ringAngle(car) });
-        } else occupied.add(car.lane.to);
-        reservedExits.add(car.next.id);
+        }
       } else {
         if (!lanes.has(car.lane.id)) lanes.set(car.lane.id, []);
         lanes.get(car.lane.id).push(car);
@@ -191,26 +206,34 @@ export class Simulation {
     for (const cars of lanes.values()) {
       cars.sort((a, b) => b.distance - a.distance);
       const node = cars[0].lane.to;
+      const { distance, speed } = cars.at(-1);
+      exitTraffic.set(cars[0].lane.id, { distance, speed });
       if (!heads.has(node)) heads.set(node, []);
       heads.get(node).push(cars[0]);
       cars.slice(1).forEach((car, i) => leaders.set(car.id, { distance: cars[i].distance, speed: cars[i].speed }));
     }
     const admitted = new Set();
     for (const [node, candidates] of heads) {
-      if (occupied.has(node)) continue;
+      const crossing = crossingsByNode.get(node) ?? [];
       candidates.sort((a, b) => (a.arrived ?? Infinity) - (b.arrived ?? Infinity) || a.id - b.id);
       const phase = this.phase(node);
       for (const car of candidates) {
-        if (car.mode === 'broken' || car.distance < stoppingDistance(car.lane) - 0.35 ||
-            reservedExits.has(car.next.id) || lanes.get(car.next.id)?.some(next => next.distance <= junctionRadius(node) + 22)) continue;
+        if (car.mode === 'broken' || car.distance < stoppingDistance(car.lane) - 0.35) continue;
+        const exiting = exitTraffic.get(car.next.id);
+        const flowingStraight = phase && isStraight(car.lane, car.next) && exiting?.speed >= 5;
+        if (exiting && exiting.distance <= junctionRadius(node) + 22 && !flowingStraight) continue;
         if (isRoundabout(node)) {
+          if (crossing.some(other => other.next.id === car.next.id)) continue;
           const { entry } = ringRoute(car);
           if (circulating.get(node)?.some(other => wrap(other.heading - entry) * RING < 43 ||
               wrap(entry - other.heading) * RING < 25)) continue;
-        } else if (phase ? (car.lane.horizontal ? phase.ew : phase.ns) !== 'green' :
-            car.arrived === null || this.elapsed - car.arrived < 0.85) continue;
+        } else if (phase) {
+          if ((car.lane.horizontal ? phase.ew : phase.ns) !== 'green' ||
+              !crossing.every(other => canShareGreen(car, other))) continue;
+        } else if (crossing.length || car.arrived === null || this.elapsed - car.arrived < 0.85) {
+          continue;
+        }
         admitted.add(car.id);
-        reservedExits.add(car.next.id);
         break;
       }
     }
@@ -224,7 +247,7 @@ export class Simulation {
         if (inRoundabout) {
           finish = this.advanceRoundabout(car, circulating.get(node));
         } else {
-          car.crossing += car.speed * DT / crossingLength;
+          this.advanceCrossing(car, crossingsByNode.get(node), exitTraffic.get(car.next.id)?.distance);
         }
         if (car.crossing >= finish) {
           if (inRoundabout) this.roundaboutTrips++;
@@ -238,9 +261,35 @@ export class Simulation {
         car.crossing = 0;
         car.speed = Math.max(6, Math.min(15, car.speed));
       } else {
-        this.followLane(car, leaders.get(car.id));
+        const ahead = leaders.get(car.id) ?? this.crossingLeader(car, crossingsByNode.get(car.lane.to));
+        this.followLane(car, ahead);
       }
     }
+  }
+
+  crossingLeader(car, vehicles) {
+    if (!vehicles || !this.timings.has(car.lane.to) || !isStraight(car.lane, car.next)) return;
+    const leader = vehicles.reduce((nearest, other) => {
+      if (other.lane.id !== car.lane.id || other.next.id !== car.next.id) return nearest;
+      return !nearest || other.crossing < nearest.crossing ? other : nearest;
+    }, null);
+    if (leader) {
+      return { distance: stoppingDistance(car.lane) + leader.crossing * crossingLength, speed: leader.speed };
+    }
+  }
+
+  advanceCrossing(car, vehicles, exitDistance = Infinity) {
+    const distance = car.crossing * crossingLength;
+    let available = crossingLength + exitDistance - RADIUS - MIN_GAP;
+    for (const other of vehicles) {
+      if (other.lane.id === car.lane.id && other.crossing > car.crossing) {
+        available = Math.min(available, other.crossing * crossingLength - MIN_GAP);
+      }
+    }
+    const travel = Math.min(car.speed * DT, Math.max(0, available - distance));
+    car.crossing = (distance + travel) / crossingLength;
+    car.speed = travel / DT;
+    if (car.speed < 1) car.wait += DT;
   }
 
   advanceRoundabout(car, circulating) {
@@ -263,7 +312,7 @@ export class Simulation {
     const green = phase && (car.lane.horizontal ? phase.ew : phase.ns) === 'green';
     let target = Math.min(cruise, green ? Infinity : Math.sqrt(Math.max(0, 46 * (stop - car.distance))));
     if (ahead) {
-      boundary = Math.min(boundary, ahead.distance - 15);
+      boundary = Math.min(boundary, ahead.distance - MIN_GAP);
       const cushion = Math.max(0, ahead.distance - car.distance - car.gap);
       target = Math.min(target, Math.sqrt(ahead.speed ** 2 + 36 * cushion));
     }
