@@ -1,10 +1,11 @@
-import { DT, MPH, NAMES, ROUNDABOUT, Simulation, STREETS } from './simulation.mjs';
+import { DT, HEIGHT, isRoundabout, MPH, NAMES, POINTS, pose, ROUNDABOUT, Simulation, STREETS, WIDTH } from './simulation.mjs';
 import { TownMap } from './map.mjs';
 
 const get = id => document.getElementById(id);
 let sim = new Simulation();
 const canvas = get('map');
 const map = new TownMap(canvas);
+const viewport = get('map-viewport');
 const selection = get('selection');
 const details = get('details');
 let running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -18,7 +19,7 @@ function choices(name, options) {
   selection.append(group);
 }
 choices('Junctions', NAMES.map((name, i) => [name, 'node:' + i]));
-choices('Road segments', STREETS.map(road => [road.name + ' · ' + (road.id % 2 + 1), 'road:' + road.id]));
+choices('Road segments', STREETS.map(road => [road.name + ' · ' + road.segment, 'road:' + road.id]));
 choices('Cars', sim.cars.map(car => ['Car ' + car.id, 'car:' + car.id]));
 
 function playback() {
@@ -80,7 +81,7 @@ function select(value) {
     bindRange('limit', 'mph', value => { sim.limits[id] = value; });
   } else if (kind === 'node') {
     const signal = sim.timings.get(id);
-    details.innerHTML = `<h3>${NAMES[id]}</h3>` + (id === ROUNDABOUT ?
+    details.innerHTML = `<h3>${NAMES[id]}</h3>` + (isRoundabout(id) ?
       '<p>Drivers yield to traffic already on the roundabout and wait for room to exit.</p>' : signal ? `<div class="phase"><span id="ew"></span><span id="ns"></span><span id="remaining"></span></div>` +
       range('East–west green', 'green-ew', signal.horizontal, 5, 50, 1, 's') +
       range('North–south green', 'green-ns', signal.vertical, 5, 50, 1, 's') :
@@ -108,8 +109,86 @@ function select(value) {
   refresh();
 }
 
-selection.addEventListener('change', () => select(selection.value));
-canvas.addEventListener('click', event => select(map.hit(event, sim)));
+let zoom = 100;
+let drag = null;
+let skipClick = false;
+
+function setZoom(value, anchorX = viewport.clientWidth / 2, anchorY = viewport.clientHeight / 2) {
+  const previousWidth = canvas.clientWidth, previousHeight = canvas.clientHeight;
+  const centerX = (viewport.scrollLeft + anchorX) / previousWidth;
+  const centerY = (viewport.scrollTop + anchorY) / previousHeight;
+  zoom = Math.max(100, Math.min(300, value));
+  canvas.style.setProperty('--map-zoom', zoom + '%');
+  viewport.classList.toggle('zoomed', zoom > 100);
+  viewport.scrollLeft = centerX * canvas.clientWidth - anchorX;
+  viewport.scrollTop = zoom === 100 ? 0 : centerY * canvas.clientHeight - anchorY;
+  get('zoom-level').textContent = zoom + '%';
+  get('zoom-out').disabled = zoom <= 100;
+  get('zoom-in').disabled = zoom >= 300;
+  map.draw(sim, selected);
+}
+
+function revealSelected() {
+  const [kind, key] = selected.split(':');
+  const id = Number(key);
+  let point;
+  if (kind === 'node') point = POINTS[id];
+  if (kind === 'road') {
+    const street = STREETS[id];
+    point = POINTS[street.from].map((value, axis) => (value + POINTS[street.to][axis]) / 2);
+  }
+  if (kind === 'car') point = pose(sim.cars[id - 1]);
+  if (!point) return;
+  const x = point[0] / WIDTH * canvas.clientWidth, y = point[1] / HEIGHT * canvas.clientHeight;
+  if (x < viewport.scrollLeft + 20 || x > viewport.scrollLeft + viewport.clientWidth - 20) {
+    viewport.scrollLeft = x - viewport.clientWidth / 2;
+  }
+  if (y < viewport.scrollTop + 20 || y > viewport.scrollTop + viewport.clientHeight - 20) {
+    viewport.scrollTop = y - viewport.clientHeight / 2;
+  }
+}
+
+get('zoom-in').addEventListener('click', () => setZoom(zoom + 25));
+get('zoom-out').addEventListener('click', () => setZoom(zoom - 25));
+get('zoom-fit').addEventListener('click', () => setZoom(100));
+viewport.addEventListener('wheel', event => {
+  if (!event.ctrlKey) return;
+  event.preventDefault();
+  const rect = viewport.getBoundingClientRect();
+  setZoom(zoom + (event.deltaY < 0 ? 10 : -10), event.clientX - rect.left, event.clientY - rect.top);
+}, { passive: false });
+canvas.addEventListener('pointerdown', event => {
+  skipClick = false;
+  if (event.pointerType !== 'mouse' || event.button !== 0 || zoom === 100) return;
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY,
+    left: viewport.scrollLeft, top: viewport.scrollTop, moved: false };
+});
+canvas.addEventListener('pointermove', event => {
+  if (!drag || drag.id !== event.pointerId || !event.buttons) return;
+  const x = event.clientX - drag.x, y = event.clientY - drag.y;
+  if (!drag.moved && Math.hypot(x, y) < 5) return;
+  if (!drag.moved) {
+    drag.moved = true;
+    canvas.setPointerCapture(event.pointerId);
+    viewport.classList.add('dragging');
+  }
+  viewport.scrollLeft = drag.left - x;
+  viewport.scrollTop = drag.top - y;
+});
+function finishDrag() {
+  skipClick = Boolean(drag?.moved);
+  drag = null;
+  viewport.classList.remove('dragging');
+}
+canvas.addEventListener('pointerup', finishDrag);
+canvas.addEventListener('pointercancel', finishDrag);
+canvas.addEventListener('pointerleave', () => { if (!drag?.moved) drag = null; });
+
+selection.addEventListener('change', () => { select(selection.value); revealSelected(); });
+canvas.addEventListener('click', event => {
+  if (!skipClick) select(map.hit(event, sim));
+  skipClick = false;
+});
 get('play').addEventListener('click', () => {
   running = !running;
   accumulator = 0;
@@ -142,5 +221,6 @@ function frame(now) {
 }
 
 playback();
+setZoom(100);
 select(selected);
 requestAnimationFrame(frame);

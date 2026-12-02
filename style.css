@@ -25,7 +25,17 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:2px soli
 .map-footer .stop-key { background:#df8a60; border-radius:1px; }
 .map-footer .incident-key { background:transparent; border:2px solid #ff705b; }
 .map-footer span:last-child { margin-left:auto; }
-canvas { width:100%; height:auto; display:block; aspect-ratio:4 / 3; cursor:crosshair; background:#30463b; }
+#map-viewport { overflow:auto; background:#30463b; }
+#map-viewport.zoomed { max-height:min(68vh,725px); }
+#map-viewport:focus-visible { outline:2px solid var(--lime); outline-offset:-2px; }
+canvas { width:var(--map-zoom,100%); height:auto; display:block; aspect-ratio:1375 / 875; cursor:crosshair; user-select:none; }
+#map-viewport.zoomed canvas { cursor:grab; }
+#map-viewport.dragging canvas { cursor:grabbing; }
+.map-toolbar { display:flex; align-items:center; gap:8px; padding:0 15px 10px; }
+.map-toolbar button { min-width:38px; min-height:35px; padding:2px 9px; }
+.map-toolbar button:disabled { opacity:.42; cursor:default; }
+#zoom-level { min-width:45px; text-align:center; }
+#zoom-fit { margin-left:3px; font-size:.82rem; }
 aside { display:grid; gap:13px; }
 .panel { padding:15px; }
 .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin:13px 0; }

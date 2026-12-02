@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Experiment with speed limits, signal timing, and breakdowns in a small closed-loop town.">
+  <meta name="description" content="Experiment with speed limits, signal timing, and breakdowns in a closed-loop town.">
   <title>Millbrook · Traffic Simulator</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.mjs"></script>
@@ -28,20 +28,28 @@
           <h2 id="map-title">Town map</h2>
           <span id="status"><i></i> Live simulation</span>
         </div>
-        <canvas id="map" width="800" height="600" aria-label="Top-down map of Millbrook. Use Choose on map in the inspector to select a road, junction, or car without a pointer."></canvas>
+        <div class="map-toolbar" role="group" aria-label="Map zoom">
+          <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+          <output id="zoom-level" aria-label="Map zoom level">100%</output>
+          <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+          <button id="zoom-fit" type="button">Fit town</button>
+        </div>
+        <div id="map-viewport" tabindex="0" role="region" aria-label="Scrollable town map">
+          <canvas id="map" width="1375" height="875" aria-label="Top-down map of Millbrook. Use Choose on map in the inspector to select a road, junction, or car without a pointer."></canvas>
+        </div>
         <div class="map-footer">
           <span><i class="signal-key"></i> Signal</span>
           <span><i class="stop-key"></i> All-way stop</span>
           <span><i class="yield-key"></i> Yield</span>
           <span><i class="incident-key"></i> Breakdown</span>
-          <span>Click a road, junction, or car.</span>
+          <span>Click to inspect. Drag or scroll when zoomed in.</span>
         </div>
       </section>
       <aside aria-label="Traffic statistics and controls">
         <section class="panel">
           <h2>Town traffic</h2>
           <dl class="stats">
-            <div><dt>Cars</dt><dd id="count">48</dd></div>
+            <div><dt>Cars</dt><dd id="count">–</dd></div>
             <div><dt>Queued</dt><dd id="queue">0</dd></div>
             <div><dt>Avg mph</dt><dd id="average">0</dd></div>
           </dl>

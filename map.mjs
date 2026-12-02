@@ -1,4 +1,4 @@
-import { angle, APPROACH, CAR_HALF_LENGTH, EXITS, HEIGHT, POINTS, pose, position, RING, ROUNDABOUT, stopLineInset, STREETS, WIDTH } from './simulation.mjs';
+import { angle, APPROACH, CAR_HALF_LENGTH, EXITS, HEIGHT, isRoundabout, POINTS, pose, position, RING, ROUNDABOUTS, stopLineInset, STREETS, WIDTH } from './simulation.mjs';
 
 const palette = { grass: '#30463b', curb: '#627367', asphalt: '#263435', accent: '#e5f39d',
   green: '#9ff581', amber: '#ffcc70', red: '#ff6d5d', stop: '#e68861' };
@@ -12,7 +12,7 @@ export class TownMap {
   }
 
   resize() {
-    const width = Math.max(1, Math.round(this.canvas.clientWidth * Math.min(devicePixelRatio || 1, 3)));
+    const width = Math.max(1, Math.min(3000, Math.round(this.canvas.clientWidth * Math.min(devicePixelRatio || 1, 2))));
     if (width === this.staticMap.width && this.staticMap.height === this.canvas.height && this.ready) return;
     this.ready = true;
     this.canvas.width = this.staticMap.width = width;
@@ -28,9 +28,12 @@ export class TownMap {
       line(c, POINTS[from], POINTS[to], palette.asphalt, 33);
     }
     for (const [index, [x, y]] of POINTS.entries()) {
-      if (index !== ROUNDABOUT) roundRect(c, x - 17, y - 17, 34, 34, 4, palette.asphalt);
+      if (!isRoundabout(index)) roundRect(c, x - 17, y - 17, 34, 34, 4, palette.asphalt);
     }
-    const [x, y] = POINTS[ROUNDABOUT];
+    for (const node of ROUNDABOUTS) this.roundabout(c, ...POINTS[node]);
+  }
+
+  roundabout(c, x, y) {
     circle(c, x, y, 59, palette.curb);
     circle(c, x, y, 55.5, palette.asphalt);
     circle(c, x, y, 30, '#93a684');
@@ -62,8 +65,8 @@ export class TownMap {
       const active = selected === 'road:' + street.id;
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const dx = (b[0] - a[0]) / length, dy = (b[1] - a[1]) / length;
-      const insetA = street.from === ROUNDABOUT ? APPROACH + 1 : 22;
-      const insetB = street.to === ROUNDABOUT ? APPROACH + 1 : 22;
+      const insetA = isRoundabout(street.from) ? APPROACH + 1 : 22;
+      const insetB = isRoundabout(street.to) ? APPROACH + 1 : 22;
       const p = [a[0] + dx * insetA, a[1] + dy * insetA], q = [b[0] - dx * insetB, b[1] - dy * insetB];
       if (active) {
         for (const side of [-18, 18]) {
@@ -74,8 +77,8 @@ export class TownMap {
       c.setLineDash([8, 8]);
       line(c, p, q, '#8e9b87', 1);
       c.setLineDash([]);
-      const x = (a[0] + b[0]) / 2 + (dx === 0 ? 27 : 0);
-      const y = (a[1] + b[1]) / 2 - (dy === 0 ? 27 : 0);
+      const x = (a[0] + b[0]) / 2 + dy * 27;
+      const y = (a[1] + b[1]) / 2 - dx * 27;
       roundRect(c, x - 12, y - 9, 24, 18, 4, active ? palette.accent : '#c4d3bb');
       label(c, String(sim.limits[street.id]), x, y, '#233329', 'bold 11px monospace');
     }
@@ -86,7 +89,7 @@ export class TownMap {
         c.strokeStyle = palette.accent;
         c.lineWidth = 2;
         c.beginPath();
-        if (node === ROUNDABOUT) c.arc(x, y, 58, 0, Math.PI * 2);
+        if (isRoundabout(node)) c.arc(x, y, 58, 0, Math.PI * 2);
         else c.roundRect(x - 22, y - 22, 44, 44, 6);
         c.stroke();
         c.setLineDash([]);
@@ -100,7 +103,7 @@ export class TownMap {
         const stop = [sx - nx * 15, sy - ny * 15];
         line(c, [stop[0] - nx * 5, stop[1] - ny * 5], [stop[0] + nx * 5, stop[1] + ny * 5], '#bbc4aa', 1);
         const px = stop[0] - nx * 15, py = stop[1] - ny * 15;
-        if (node === ROUNDABOUT) {
+        if (isRoundabout(node)) {
           c.save(); c.translate(px, py); c.rotate(direction + Math.PI / 2);
           c.fillStyle = '#ead6a0'; c.beginPath();
           c.moveTo(0, -5); c.lineTo(-5, 4); c.lineTo(5, 4); c.closePath(); c.fill();
@@ -108,9 +111,12 @@ export class TownMap {
           continue;
         }
         const state = phase ? (lane.horizontal ? phase.ew : phase.ns) : 'stop';
-        circle(c, px, py, 5.5, palette.asphalt);
-        if (phase) circle(c, px, py, 3.4, palette[state]);
-        else roundRect(c, px - 3, py - 3, 6, 6, 1, palette.stop);
+        if (phase) {
+          this.signal(c, px, py, state);
+        } else {
+          circle(c, px, py, 5.5, palette.asphalt);
+          roundRect(c, px - 3, py - 3, 6, 6, 1, palette.stop);
+        }
       }
     }
     for (const car of sim.cars) {
@@ -133,11 +139,26 @@ export class TownMap {
     }
   }
 
+  signal(c, x, y, active) {
+    roundRect(c, x - 6, y - 14, 12, 28, 3, '#101a1b');
+    const off = { red: '#5b3733', amber: '#5e4f31', green: '#354a35' };
+    for (const [index, state] of ['red', 'amber', 'green'].entries()) {
+      const lampY = y + (index - 1) * 8;
+      if (state === active) {
+        c.save(); c.globalAlpha = 0.22;
+        circle(c, x, lampY, 5, palette[state]);
+        c.restore();
+      }
+      circle(c, x, lampY, 3.2, state === active ? palette[state] : off[state]);
+    }
+  }
+
   drawLandmarks(c) {
     // Mill Brook runs outside the street loop. The station sits on the old branch line.
     c.beginPath(); c.moveTo(771, -12);
     c.bezierCurveTo(739, 126, 806, 170, 768, 314);
-    c.bezierCurveTo(741, 436, 790, 496, 755, 612);
+    c.bezierCurveTo(741, 436, 823, 496, 799, 607);
+    c.bezierCurveTo(778, 690, 839, 759, 812, 890);
     c.strokeStyle = '#456d69'; c.lineWidth = 31; c.stroke();
     c.strokeStyle = '#669088'; c.lineWidth = 20; c.stroke();
     for (let x = 103; x < 679; x += 9) line(c, [x, 560], [x, 578], '#526056', 2.5);
@@ -145,11 +166,34 @@ export class TownMap {
     roundRect(c, 481, 549, 130, 10, 2, '#89917e');
     roundRect(c, 500, 563, 105, 12, 3, '#405957');
     for (const x of [513, 529, 545, 561, 577, 593]) roundRect(c, x, 566, 7, 5, 1, '#e1c99a');
-    label(c, 'MILL BROOK', 768, 36, '#d9e4cd', '600 8px monospace');
+    label(c, 'MILL BROOK', 770, 36, '#d9e4cd', '600 8px monospace');
     label(c, 'STATION', 552, 587, '#d9e4cd', '600 9px monospace');
     roundRect(c, 104, 28, 65, 28, 3, '#64776a');
     roundRect(c, 109, 32, 29, 20, 2, '#9b7e61');
     for (const x of [146, 155, 164]) line(c, [x, 33], [x, 50], '#a8b39c', 1);
+
+    roundRect(c, 1015, 119, 210, 133, 12, '#465e43');
+    for (let row = 0; row < 4; row++) for (let col = 0; col < 7; col++) {
+      circle(c, 1036 + col * 28, 140 + row * 23, 6.5, '#71905e');
+    }
+    label(c, 'ORCHARD', 1119, 233, '#d9e4cd', '600 11px monospace');
+    roundRect(c, 1043, 347, 172, 125, 8, '#777968');
+    for (const [x, y] of [[1062, 361], [1137, 361], [1062, 412], [1137, 412]]) {
+      roundRect(c, x + 4, y + 4, 55, 32, 3, '#414b3e');
+      roundRect(c, x, y, 55, 32, 3, '#a39072');
+      line(c, [x + 6, y + 16], [x + 49, y + 16], '#d4c4a3', 1);
+    }
+    label(c, 'GRANARY YARD', 1129, 460, '#d9e4cd', '600 10px monospace');
+    for (const [x, labelText] of [[237, 'WEST COMMON'], [549, 'ALLOTMENTS']]) {
+      roundRect(c, x - 99, 621, 198, 86, 11, '#526747');
+      for (let i = 0; i < 6; i++) {
+        roundRect(c, x - 85 + i * 29, 636, 19, 32, 3, i % 2 ? '#768a59' : '#a09065');
+      }
+      label(c, labelText, x, 687, '#d9e4cd', '600 10px monospace');
+    }
+    c.fillStyle = '#47716a'; c.beginPath(); c.ellipse(1098, 678, 65, 26, -0.2, 0, Math.PI * 2); c.fill();
+    label(c, 'MARSH', 1107, 682, '#d9e4cd', '600 10px monospace');
+    label(c, 'FOUNDRY WORKS', 1190, 591, '#d9e4cd', '600 10px monospace');
   }
 
   drawBlocks(c) {
@@ -199,11 +243,13 @@ export class TownMap {
       return { id: car.id, distance: Math.hypot(x - cx, y - cy) };
     }).sort((a, b) => a.distance - b.distance)[0];
     if (nearest.distance <= reach) return 'car:' + nearest.id;
-    const node = POINTS.findIndex(([px, py], index) => Math.hypot(x - px, y - py) < (index === ROUNDABOUT ? 66 : 32));
+    const node = POINTS.findIndex(([px, py], index) => Math.hypot(x - px, y - py) < (isRoundabout(index) ? 66 : 32));
     if (node >= 0) return 'node:' + node;
     const street = STREETS.find(({ from, to }) => {
       const [ax, ay] = POINTS[from], [bx, by] = POINTS[to];
-      return ay === by ? x >= ax && x <= bx && Math.abs(ay - y) < 37 : y >= ay && y <= by && Math.abs(ax - x) < 37;
+      const dx = bx - ax, dy = by - ay;
+      const t = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy);
+      return t >= 0 && t <= 1 && Math.hypot(x - ax - t * dx, y - ay - t * dy) < 35;
     });
     return street ? 'road:' + street.id : '';
   }
