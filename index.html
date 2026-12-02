@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Experiment with speed limits, signal timing, and breakdowns in a closed-loop town.">
   <title>Millbrook · Traffic Simulator</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.mjs?v=green-flow-2"></script>
+  <link rel="stylesheet" href="./style.css?v=iphone-1">
+  <script type="module" src="./app.mjs?v=iphone-1"></script>
 </head>
 <body>
   <main class="shell">
@@ -23,7 +23,7 @@
       </div>
     </header>
     <div class="workspace">
-      <section class="map-panel" aria-labelledby="map-title">
+      <section class="map-panel" id="town-map" aria-labelledby="map-title">
         <div class="map-header">
           <h2 id="map-title">Town map</h2>
           <span id="status"><i></i> Live simulation</span>
@@ -42,11 +42,13 @@
           <span><i class="stop-key"></i> All-way stop</span>
           <span><i class="yield-key"></i> Yield</span>
           <span><i class="incident-key"></i> Breakdown</span>
-          <span>Click to inspect. Drag or scroll when zoomed in.</span>
+          <span class="mouse-hint">Click to inspect. Drag or scroll when zoomed in.</span>
+          <span class="touch-hint">Tap to select. Pinch to zoom, swipe to pan.</span>
         </div>
+        <a class="map-inspect" href="#inspector"><span>Inspector</span><span id="inspect-selection"></span><span aria-hidden="true">↓</span></a>
       </section>
       <aside aria-label="Traffic statistics and controls">
-        <section class="panel">
+        <section class="panel traffic-stats">
           <h2>Town traffic</h2>
           <dl class="stats">
             <div><dt>Cars</dt><dd id="count">–</dd></div>
@@ -56,10 +58,11 @@
           <div class="foot"><span id="crossings">0 junction crossings</span><time id="time" aria-label="Simulation time">00:00</time></div>
           <div class="foot secondary"><span id="roundabout-count">0 roundabout trips</span></div>
         </section>
-        <section class="panel inspector">
-          <div class="inspector-header"><h2>Inspector</h2><button id="reset-settings" type="button">Restore defaults</button></div>
+        <section id="inspector" class="panel inspector" aria-labelledby="inspector-title">
+          <div class="inspector-header"><h2 id="inspector-title">Inspector</h2><button id="reset-settings" type="button">Restore defaults</button></div>
           <label class="pick">Choose on map<select id="selection"></select></label>
           <div id="details"></div>
+          <a class="back-to-map" href="#town-map">↑ Back to map</a>
         </section>
       </aside>
     </div>

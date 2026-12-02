@@ -1,5 +1,5 @@
 import { DT, HEIGHT, isRoundabout, MPH, NAMES, POINTS, pose, ROUNDABOUT, Simulation, STREETS, WIDTH } from './simulation.mjs?v=green-flow-2';
-import { TownMap } from './map.mjs?v=green-flow-2';
+import { TownMap } from './map.mjs?v=iphone-1';
 
 const get = id => document.getElementById(id);
 let sim = new Simulation();
@@ -74,6 +74,7 @@ function select(value) {
   selection.value = value;
   const [kind, key] = value.split(':');
   const id = Number(key);
+  get('inspect-selection').textContent = selection.selectedOptions[0]?.textContent ?? '';
   if (kind === 'road') {
     const road = STREETS[id];
     details.innerHTML = `<h3>${road.name}</h3><p>${NAMES[road.from]} → ${NAMES[road.to]}</p>` +
@@ -113,15 +114,18 @@ let zoom = 100;
 let drag = null;
 let skipClick = false;
 
-function setZoom(value, anchorX = viewport.clientWidth / 2, anchorY = viewport.clientHeight / 2) {
-  const previousWidth = canvas.clientWidth, previousHeight = canvas.clientHeight;
-  const centerX = (viewport.scrollLeft + anchorX) / previousWidth;
-  const centerY = (viewport.scrollTop + anchorY) / previousHeight;
-  zoom = Math.max(100, Math.min(300, value));
+function mapAnchor(x, y) {
+  return { x: (viewport.scrollLeft + x) / canvas.clientWidth,
+    y: (viewport.scrollTop + y) / canvas.clientHeight };
+}
+
+function setZoom(value, anchorX = viewport.clientWidth / 2, anchorY = viewport.clientHeight / 2,
+                 anchor = mapAnchor(anchorX, anchorY)) {
+  zoom = Math.max(100, Math.min(300, Math.round(value)));
   canvas.style.setProperty('--map-zoom', zoom + '%');
   viewport.classList.toggle('zoomed', zoom > 100);
-  viewport.scrollLeft = centerX * canvas.clientWidth - anchorX;
-  viewport.scrollTop = zoom === 100 ? 0 : centerY * canvas.clientHeight - anchorY;
+  viewport.scrollLeft = anchor.x * canvas.clientWidth - anchorX;
+  viewport.scrollTop = zoom === 100 ? 0 : anchor.y * canvas.clientHeight - anchorY;
   get('zoom-level').textContent = zoom + '%';
   get('zoom-out').disabled = zoom <= 100;
   get('zoom-in').disabled = zoom >= 300;
@@ -157,6 +161,33 @@ viewport.addEventListener('wheel', event => {
   const rect = viewport.getBoundingClientRect();
   setZoom(zoom + (event.deltaY < 0 ? 10 : -10), event.clientX - rect.left, event.clientY - rect.top);
 }, { passive: false });
+// Let the browser handle one-finger scrolling. Only claim two-finger gestures
+// that begin on the map, so page zoom stays available everywhere else.
+let pinch = null;
+function pinchPoint(touches) {
+  const first = touches[0], second = touches[1];
+  const rect = viewport.getBoundingClientRect();
+  return { distance: Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY),
+    x: (first.clientX + second.clientX) / 2 - rect.left,
+    y: (first.clientY + second.clientY) / 2 - rect.top };
+}
+canvas.addEventListener('touchstart', event => {
+  if (event.touches.length !== 2) return;
+  event.preventDefault();
+  const start = pinchPoint(event.touches);
+  if (start.distance > 0) pinch = { zoom, distance: start.distance, anchor: mapAnchor(start.x, start.y) };
+  skipClick = true;
+}, { passive: false });
+canvas.addEventListener('touchmove', event => {
+  if (!pinch || event.touches.length !== 2) return;
+  event.preventDefault();
+  const point = pinchPoint(event.touches);
+  setZoom(pinch.zoom * point.distance / pinch.distance, point.x, point.y, pinch.anchor);
+}, { passive: false });
+for (const event of ['touchend', 'touchcancel']) {
+  canvas.addEventListener(event, () => { pinch = null; });
+}
+
 canvas.addEventListener('pointerdown', event => {
   skipClick = false;
   if (event.pointerType !== 'mouse' || event.button !== 0 || zoom === 100) return;
