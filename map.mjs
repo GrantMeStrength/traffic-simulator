@@ -1,4 +1,4 @@
-import { angle, APPROACH, CAR_HALF_LENGTH, pose, position, RING, stopLineInset } from './simulation.mjs?v=bangor-2';
+import { angle, APPROACH, CAR_HALF_LENGTH, pose, position, RING, stopLineInset } from './simulation.mjs?v=kirkland-gateways-1';
 
 const palette = { grass: '#30463b', curb: '#627367', asphalt: '#263435', accent: '#e5f39d',
   green: '#9ff581', amber: '#ffcc70', red: '#ff6d5d', stop: '#e68861' };
@@ -20,7 +20,7 @@ export class TownMap {
   }
 
   resize() {
-    const { width: worldWidth, height, streets, points, roundabouts } = this.town;
+    const { width: worldWidth, height, streets, points, roundabouts, gateways } = this.town;
     const width = Math.max(1, Math.min(3000, Math.round(this.canvas.clientWidth * Math.min(devicePixelRatio || 1, 2))));
     if (width === this.staticMap.width && this.staticMap.height === this.canvas.height && this.ready) return;
     this.ready = true;
@@ -43,9 +43,20 @@ export class TownMap {
       line(c, points[from], points[to], palette.asphalt, 33);
     }
     for (const [index, [x, y]] of points.entries()) {
-      if (!roundabouts.has(index)) roundRect(c, x - 17, y - 17, 34, 34, 4, palette.asphalt);
+      if (!roundabouts.has(index) && !gateways.has(index)) roundRect(c, x - 17, y - 17, 34, 34, 4, palette.asphalt);
     }
     for (const node of roundabouts) this.roundabout(c, ...points[node]);
+    for (const node of gateways) {
+      const [x, y] = points[node];
+      const [a, b] = this.town.incoming[node][0].start;
+      const east = Math.abs(x - a) > Math.abs(y - b);
+      const caption = east ? 'TO I-405 / REDMOND' : y < b ? 'TO JUANITA' : 'TO HOUGHTON';
+      const cx = east ? x - 65 : x + 88;
+      const cy = east ? y - 29 : y;
+      label(c, caption, cx, cy, '#e0e8cc', 'bold 11px monospace');
+      circle(c, x, y, 11, '#b6d5b2');
+      label(c, '↔', x, y, '#233329', 'bold 13px monospace');
+    }
   }
 
   roundabout(c, x, y) {
@@ -70,7 +81,7 @@ export class TownMap {
   }
 
   draw(sim, selected) {
-    const { width: worldWidth, height, points, streets, incoming, roundabouts } = this.town;
+    const { width: worldWidth, height, points, streets, incoming, roundabouts, gateways } = this.town;
     this.resize();
     const c = this.context;
     c.setTransform(1, 0, 0, 1, 0, 0);
@@ -120,6 +131,7 @@ export class TownMap {
         c.stroke();
         c.setLineDash([]);
       }
+      if (gateways.has(node)) continue;
       const phase = sim.phase(node);
       for (const lane of incoming[node]) {
         const direction = angle(lane);
@@ -288,7 +300,7 @@ export class TownMap {
     }
     label(c, 'DOWNTOWN', 853, 566, '#e7e8ca', 'bold 10px monospace');
     label(c, 'KIRKLAND LIBRARY', 1042, 750, '#e7e8ca', 'bold 10px monospace');
-    label(c, 'N ↑', 1178, 72, '#d9e4cd', 'bold 15px monospace');
+    label(c, 'N ↑', this.town.width - 65, 72, '#d9e4cd', 'bold 15px monospace');
   }
 
   drawLandmarks(c) {

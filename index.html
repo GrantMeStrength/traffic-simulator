@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Experiment with speed limits, signal timing, and breakdowns in closed-loop towns.">
   <title>Millbrook · Traffic Simulator</title>
-  <link rel="stylesheet" href="./style.css?v=bangor-2">
-  <script type="module" src="./app.mjs?v=bangor-2"></script>
+  <link rel="stylesheet" href="./style.css?v=kirkland-gateways-1">
+  <script type="module" src="./app.mjs?v=kirkland-gateways-1"></script>
 </head>
 <body>
   <main class="shell">
@@ -58,6 +58,7 @@
             <div><dt>Avg mph</dt><dd id="average">0</dd></div>
           </dl>
           <div class="foot"><span id="crossings">0 junction crossings</span><time id="time" aria-label="Simulation time">00:00</time></div>
+          <div class="foot secondary" hidden><span id="gateway-count">0 gateway returns</span></div>
           <div class="foot secondary"><span id="roundabout-count">0 roundabout trips</span></div>
         </section>
         <section id="inspector" class="panel inspector" aria-labelledby="inspector-title">

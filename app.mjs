@@ -1,6 +1,6 @@
-import { DT, MPH, pose, Simulation } from './simulation.mjs?v=bangor-2';
-import { TownMap } from './map.mjs?v=bangor-2';
-import { MILLBROOK, TOWNS } from './towns.mjs?v=bangor-2';
+import { DT, MPH, pose, Simulation } from './simulation.mjs?v=kirkland-gateways-1';
+import { TownMap } from './map.mjs?v=kirkland-gateways-1';
+import { MILLBROOK, TOWNS } from './towns.mjs?v=kirkland-gateways-1';
 
 const get = id => document.getElementById(id);
 const initialTown = new URL(location.href).searchParams.get('town');
@@ -33,8 +33,9 @@ function updateTownControls() {
   const schematic = get('schematic');
   schematic.hidden = town === MILLBROOK;
   schematic.textContent = 'Simplified downtown ' + town.name + '. Roads, speeds, and signals are for simulation.';
+  get('gateway-count').parentElement.hidden = town.gateways.size === 0;
   get('roundabout-count').parentElement.hidden = town.roundabouts.size === 0;
-  get('stop-legend').hidden = town.signals.length + town.roundabouts.size === town.points.length;
+  get('stop-legend').hidden = town.signals.length + town.roundabouts.size + town.gateways.size === town.points.length;
   get('yield-legend').hidden = town.roundabouts.size === 0;
   selection.replaceChildren(new Option('Select an object', ''));
   choices('Junctions', town.names.map((name, i) => [name, 'node:' + i]));
@@ -69,6 +70,7 @@ function refresh() {
   get('queue').textContent = sim.queued;
   get('average').textContent = sim.average.toFixed(1);
   get('crossings').textContent = sim.crossings + ' junction crossings';
+  get('gateway-count').textContent = sim.gatewayTrips + ' gateway returns';
   get('roundabout-count').textContent = sim.roundaboutTrips + ' roundabout trips';
   get('time').textContent = [Math.floor(sim.elapsed / 60), Math.floor(sim.elapsed % 60)].map(n => String(n).padStart(2, '0')).join(':');
   const [kind, id] = selected.split(':');
@@ -118,7 +120,8 @@ function select(value) {
     bindRange('limit', 'mph', value => { sim.limits[id] = value; });
   } else if (kind === 'node') {
     const signal = sim.timings.get(id);
-    details.innerHTML = `<h3>${town.names[id]}</h3>` + (town.roundabouts.has(id) ?
+    details.innerHTML = `<h3>${town.names[id]}</h3>` + (town.gateways.has(id) ?
+      '<p>Cars that leave here return through another gateway when its inbound lane has room.</p>' : town.roundabouts.has(id) ?
       '<p>Drivers yield to traffic already on the roundabout and wait for room to exit.</p>' : signal ? `<div class="phase"><span id="ew"></span><span id="ns"></span><span id="remaining"></span></div>` +
       range('East–west green', 'green-ew', signal.horizontal, 5, 50, 1, 's') +
       range('North–south green', 'green-ns', signal.vertical, 5, 50, 1, 's') :

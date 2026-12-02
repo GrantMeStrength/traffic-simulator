@@ -1,4 +1,4 @@
-import { MILLBROOK } from './towns.mjs?v=bangor-2';
+import { MILLBROOK } from './towns.mjs?v=kirkland-gateways-1';
 
 export const DT = 1 / 30;
 export const MPH = 0.9;
@@ -13,7 +13,9 @@ const MERGE = 17;
 const TAU = 2 * Math.PI;
 const junctionRadius = roundabout => roundabout ? APPROACH : RADIUS;
 export const stopLineInset = roundabout => junctionRadius(roundabout) + (roundabout ? 2 : 3);
-export const stoppingDistance = lane => lane.length - stopLineInset(lane.endsAtRoundabout) - CAR_HALF_LENGTH - STOP_CLEARANCE;
+export const stoppingDistance = lane => lane.endsAtGateway
+  ? lane.length
+  : lane.length - stopLineInset(lane.endsAtRoundabout) - CAR_HALF_LENGTH - STOP_CLEARANCE;
 const mergeEntryLength = MERGE + stopLineInset(true) - APPROACH + CAR_HALF_LENGTH + STOP_CLEARANCE;
 const PATH_SAMPLES = 48;
 const PATH_CLEARANCE = 16;
@@ -203,6 +205,8 @@ export class Simulation {
     this.elapsed = 0;
     this.crossings = 0;
     this.roundaboutTrips = 0;
+    this.gatewayTrips = 0;
+    this.nextGatewayChoice = new Map();
     this.cars = Array.from({ length: this.town.fleetSize }, (_, i) => {
       const lane = this.town.lanes[i % this.town.lanes.length];
       return { id: i + 1, lane, next: this.chooseExit(lane), distance: Math.min(stoppingDistance(lane) - 6, Math.max(junctionRadius(lane.startsAtRoundabout) + 5, lane.length * (i < this.town.lanes.length ? 0.31 : 0.70))),
@@ -217,6 +221,7 @@ export class Simulation {
   }
 
   chooseExit(lane) {
+    if (lane.endsAtGateway) return null;
     const choices = this.town.exits[lane.to].filter(exit => exit.to !== lane.from);
     const straight = choices.find(exit => isStraight(lane, exit));
     return straight && this.random() < 0.62 ? straight : choices[Math.floor(this.random() * choices.length)];
@@ -276,6 +281,7 @@ export class Simulation {
     }
     const admitted = new Set();
     for (const [node, candidates] of heads) {
+      if (this.town.gateways.has(node)) continue;
       const crossing = crossingsByNode.get(node) ?? [];
       const roundabout = this.town.roundabouts.has(node);
       candidates.sort((a, b) => (a.arrived ?? Infinity) - (b.arrived ?? Infinity) || a.id - b.id);
@@ -334,7 +340,30 @@ export class Simulation {
       } else {
         const ahead = leaders.get(car.id) ?? this.crossingLeader(car, crossingsByNode.get(car.lane.to));
         this.followLane(car, ahead);
+        if (car.lane.endsAtGateway && car.distance >= car.lane.length - 0.01) {
+          this.reenterTown(car, exitTraffic);
+        }
       }
+    }
+  }
+
+  reenterTown(car, entryTraffic) {
+    const gateway = car.lane.to;
+    const alternate = this.town.gatewayEntries.filter(lane => lane.from !== gateway);
+    const first = this.nextGatewayChoice.get(gateway) ?? 0;
+    for (let offset = 0; offset < alternate.length; offset++) {
+      const index = (first + offset) % alternate.length;
+      const lane = alternate[index];
+      if ((entryTraffic.get(lane.id)?.distance ?? Infinity) < MIN_GAP + 1) continue;
+      this.nextGatewayChoice.set(gateway, (index + 1) % alternate.length);
+      car.lane = lane;
+      car.next = this.chooseExit(lane);
+      car.distance = 0;
+      car.speed = Math.min(10, this.limits[lane.street] * MPH);
+      car.arrived = null;
+      entryTraffic.set(lane.id, { distance: 0, speed: car.speed });
+      this.gatewayTrips++;
+      return;
     }
   }
 
@@ -386,7 +415,7 @@ export class Simulation {
     let boundary = stop;
     const cruise = this.limits[car.lane.street] * MPH * car.pace * (car.mode === 'speeding' ? 1.65 : 1);
     const phase = this.phase(car.lane.to);
-    const green = phase && (car.lane.horizontal ? phase.ew : phase.ns) === 'green';
+    const green = car.lane.endsAtGateway || (phase && (car.lane.horizontal ? phase.ew : phase.ns) === 'green');
     let target = Math.min(cruise, green ? Infinity : Math.sqrt(Math.max(0, 46 * (stop - car.distance))));
     if (ahead) {
       boundary = Math.min(boundary, ahead.distance - MIN_GAP);

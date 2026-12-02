@@ -1,7 +1,8 @@
-function town(id, name, width, height, defaultNode, junctions, roads, signals, roundaboutNodes, fleetSize, { driveOnLeft = false, label = name } = {}) {
+function town(id, name, width, height, defaultNode, junctions, roads, signals, roundaboutNodes, fleetSize, { driveOnLeft = false, label = name, gatewayNodes = [] } = {}) {
   const names = junctions.map(([label]) => label);
   const points = junctions.map(([, x, y]) => [x, y]);
   const roundabouts = new Set(roundaboutNodes);
+  const gateways = new Set(gatewayNodes);
   const segments = new Map();
   const streets = roads.flatMap(([name, limit, nodes, oneWay]) =>
     nodes.slice(1).map((to, index) => {
@@ -17,13 +18,14 @@ function town(id, name, width, height, defaultNode, junctions, roads, signals, r
       const dx = end[0] - start[0], dy = end[1] - start[1];
       return { from, to, start, end, side: driveOnLeft ? -1 : 1, street: street.id, horizontal: Math.abs(dx) >= Math.abs(dy),
         length: Math.hypot(dx, dy), angle: Math.atan2(dy, dx),
-        startsAtRoundabout: roundabouts.has(from), endsAtRoundabout: roundabouts.has(to) };
+        startsAtRoundabout: roundabouts.has(from), endsAtRoundabout: roundabouts.has(to), endsAtGateway: gateways.has(to) };
     });
   }).map((lane, id) => ({ ...lane, id }));
   const exits = points.map((_, node) => lanes.filter(lane => lane.from === node));
   const incoming = points.map((_, node) => lanes.filter(lane => lane.to === node));
   return { id, name, label, width, height, defaultNode, names, points, streets, lanes, exits, incoming,
-    signals: signals ?? points.map((_, node) => node).filter(node => !roundabouts.has(node)), roundabouts,
+    signals: signals ?? points.map((_, node) => node).filter(node => !roundabouts.has(node) && !gateways.has(node)),
+    roundabouts, gateways, gatewayEntries: gatewayNodes.flatMap(node => exits[node]),
     fleetSize: fleetSize ?? lanes.length * 2 };
 }
 
@@ -46,20 +48,21 @@ export const MILLBROOK = town('millbrook', 'Millbrook', 1375, 875, 4,
 ],
 [1, 3, 7, 11, 14, 17], [4, 12]);
 
-export const KIRKLAND = town('kirkland', 'Kirkland', 1240, 900, 6, [
+export const KIRKLAND = town('kirkland', 'Kirkland', 1360, 985, 6, [
   ['Market & 4th', 330, 154], ['1st & 4th', 546, 154], ['2nd & 4th', 720, 154], ['3rd & 4th', 944, 154],
   ['Market & Central', 402, 310], ['1st & Central', 546, 338], ['Lake & Central', 644, 373], ['Main & Central', 775, 390], ['3rd & Central', 944, 390], ['Central & Kirkland Way', 1130, 390],
   ['Lake & Park Lane', 644, 493], ['Main & Park Lane', 775, 493], ['3rd & Park Lane', 944, 493],
   ['Lake & Kirkland', 644, 625], ['Main & Kirkland', 775, 625], ['3rd & Kirkland', 944, 625], ['Kirkland Way & Kirkland Ave', 1130, 625],
   ['Lake & 2nd Ave S', 594, 805], ['State & 2nd Ave S', 775, 805], ['3rd & 2nd Ave S', 944, 805],
+  ['Market Street · North', 294, 37], ['Central Way · East', 1321, 390], ['Lake Washington Boulevard · South', 564, 947],
 ], [
-  ['4th Avenue', 20, [0, 1, 2, 3]], ['Market Street', 25, [0, 4]], ['1st Street', 20, [1, 5]],
+  ['4th Avenue', 20, [0, 1, 2, 3]], ['Market Street', 25, [20, 0, 4]], ['1st Street', 20, [1, 5]],
   ['2nd Street', 20, [2, 6]], ['3rd Street', 20, [3, 8, 12, 15, 19]],
-  ['Central Way', 25, [4, 5, 6, 7, 8, 9]], ['Main Street', 20, [7, 11, 14]],
-  ['Lake Street', 25, [6, 10, 13, 17]], ['Park Lane', 15, [10, 11], true], ['Park Lane', 15, [11, 12]],
+  ['Central Way', 25, [4, 5, 6, 7, 8, 9, 21]], ['Main Street', 20, [7, 11, 14]],
+  ['Lake Street', 25, [6, 10, 13, 17]], ['Lake Washington Boulevard', 25, [17, 22]], ['Park Lane', 15, [10, 11], true], ['Park Lane', 15, [11, 12]],
   ['Kirkland Avenue', 25, [13, 14, 15, 16]], ['Kirkland Way', 25, [9, 16]],
   ['State Street', 20, [14, 18]], ['2nd Avenue South', 20, [17, 18, 19]],
-], [4, 6, 8, 13, 15], [], 76);
+], [4, 6, 8, 13, 15], [], 76, { gatewayNodes: [20, 21, 22] });
 
 // The outer streets join the city approaches into a closed simulation network.
 export const BANGOR = town('bangor', 'Bangor', 1220, 900, 2, [
