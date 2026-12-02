@@ -114,3 +114,11 @@ input[type=range] { accent-color:var(--lime); width:100%; margin:0; min-height:3
 
 .map-footer .yield-key { background:#ead6a0; border-radius:0; clip-path:polygon(0 0,100% 0,50% 100%); }
 .foot.secondary { border:0; padding-top:3px; }
+
+[hidden] { display:none !important; }
+#town-name { color:inherit; }
+.schematic { color:var(--muted); font-size:.75rem; margin:0; padding:0 15px 10px; }
+@media (max-width:570px) {
+  .town-picker { flex:1 0 100%; }
+  .town-picker select { flex:1; min-width:0; }
+}

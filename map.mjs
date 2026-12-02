@@ -1,36 +1,49 @@
-import { angle, APPROACH, CAR_HALF_LENGTH, EXITS, HEIGHT, isRoundabout, POINTS, pose, position, RING, ROUNDABOUTS, stopLineInset, STREETS, WIDTH } from './simulation.mjs?v=green-flow-2';
+import { angle, APPROACH, CAR_HALF_LENGTH, pose, position, RING, stopLineInset } from './simulation.mjs?v=towns-1';
 
 const palette = { grass: '#30463b', curb: '#627367', asphalt: '#263435', accent: '#e5f39d',
   green: '#9ff581', amber: '#ffcc70', red: '#ff6d5d', stop: '#e68861' };
 const paints = ['#f5efe0', '#92d2db', '#d3e89c', '#f3cd78', '#e89d73', '#d7b1ca', '#aeb4ed'];
 
 export class TownMap {
-  constructor(canvas) {
+  constructor(canvas, town) {
     this.canvas = canvas;
     this.context = canvas.getContext('2d');
     this.staticMap = document.createElement('canvas');
+    this.setTown(town);
+  }
+
+  setTown(town) {
+    this.town = town;
+    this.ready = false;
+    this.canvas.style.aspectRatio = town.width + ' / ' + town.height;
+    this.canvas.setAttribute('aria-label', 'Map of ' + town.name + '. Use the inspector to select an object without a pointer.');
   }
 
   resize() {
+    const { width: worldWidth, height, streets, points, roundabouts } = this.town;
     const width = Math.max(1, Math.min(3000, Math.round(this.canvas.clientWidth * Math.min(devicePixelRatio || 1, 2))));
     if (width === this.staticMap.width && this.staticMap.height === this.canvas.height && this.ready) return;
     this.ready = true;
     this.canvas.width = this.staticMap.width = width;
-    this.canvas.height = this.staticMap.height = Math.round(width * HEIGHT / WIDTH);
+    this.canvas.height = this.staticMap.height = Math.round(width * height / worldWidth);
     const c = this.staticMap.getContext('2d');
-    c.scale(this.canvas.width / WIDTH, this.canvas.height / HEIGHT);
+    c.scale(this.canvas.width / worldWidth, this.canvas.height / height);
     c.fillStyle = palette.grass;
-    c.fillRect(0, 0, WIDTH, HEIGHT);
-    this.drawLandmarks(c);
-    this.drawBlocks(c);
-    for (const { from, to } of STREETS) {
-      line(c, POINTS[from], POINTS[to], palette.curb, 40);
-      line(c, POINTS[from], POINTS[to], palette.asphalt, 33);
+    c.fillRect(0, 0, worldWidth, height);
+    if (this.town.id === 'kirkland') {
+      this.drawKirkland(c);
+    } else {
+      this.drawLandmarks(c);
+      this.drawBlocks(c);
     }
-    for (const [index, [x, y]] of POINTS.entries()) {
-      if (!isRoundabout(index)) roundRect(c, x - 17, y - 17, 34, 34, 4, palette.asphalt);
+    for (const { from, to } of streets) {
+      line(c, points[from], points[to], palette.curb, 40);
+      line(c, points[from], points[to], palette.asphalt, 33);
     }
-    for (const node of ROUNDABOUTS) this.roundabout(c, ...POINTS[node]);
+    for (const [index, [x, y]] of points.entries()) {
+      if (!roundabouts.has(index)) roundRect(c, x - 17, y - 17, 34, 34, 4, palette.asphalt);
+    }
+    for (const node of roundabouts) this.roundabout(c, ...points[node]);
   }
 
   roundabout(c, x, y) {
@@ -55,18 +68,19 @@ export class TownMap {
   }
 
   draw(sim, selected) {
+    const { width: worldWidth, height, points, streets, incoming, roundabouts } = this.town;
     this.resize();
     const c = this.context;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.drawImage(this.staticMap, 0, 0);
-    c.scale(this.canvas.width / WIDTH, this.canvas.height / HEIGHT);
-    for (const street of STREETS) {
-      const a = POINTS[street.from], b = POINTS[street.to];
+    c.scale(this.canvas.width / worldWidth, this.canvas.height / height);
+    for (const street of streets) {
+      const a = points[street.from], b = points[street.to];
       const active = selected === 'road:' + street.id;
       const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const dx = (b[0] - a[0]) / length, dy = (b[1] - a[1]) / length;
-      const insetA = isRoundabout(street.from) ? APPROACH + 1 : 22;
-      const insetB = isRoundabout(street.to) ? APPROACH + 1 : 22;
+      const insetA = roundabouts.has(street.from) ? APPROACH + 1 : 22;
+      const insetB = roundabouts.has(street.to) ? APPROACH + 1 : 22;
       const p = [a[0] + dx * insetA, a[1] + dy * insetA], q = [b[0] - dx * insetB, b[1] - dy * insetB];
       if (active) {
         for (const side of [-18, 18]) {
@@ -74,37 +88,45 @@ export class TownMap {
             [q[0] - dy * side, q[1] + dx * side], palette.accent, 2);
         }
       }
-      c.setLineDash([8, 8]);
-      line(c, p, q, '#8e9b87', 1);
-      c.setLineDash([]);
+      if (street.oneWay) {
+        c.save();
+        c.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 5);
+        c.rotate(Math.atan2(dy, dx));
+        line(c, [-7, 0], [7, 0], '#ced9c1', 1.6);
+        line(c, [3, -4], [7, 0], '#ced9c1', 1.6);
+        line(c, [3, 4], [7, 0], '#ced9c1', 1.6);
+        c.restore();
+      } else {
+        c.setLineDash([8, 8]);
+        line(c, p, q, '#8e9b87', 1);
+        c.setLineDash([]);
+      }
       const x = (a[0] + b[0]) / 2 + dy * 27;
       const y = (a[1] + b[1]) / 2 - dx * 27;
       roundRect(c, x - 12, y - 9, 24, 18, 4, active ? palette.accent : '#c4d3bb');
       label(c, String(sim.limits[street.id]), x, y, '#233329', 'bold 11px monospace');
     }
 
-    for (const [node, [x, y]] of POINTS.entries()) {
+    for (const [node, [x, y]] of points.entries()) {
       if (selected === 'node:' + node) {
         c.setLineDash([4, 3]);
         c.strokeStyle = palette.accent;
         c.lineWidth = 2;
         c.beginPath();
-        if (isRoundabout(node)) c.arc(x, y, 58, 0, Math.PI * 2);
+        if (roundabouts.has(node)) c.arc(x, y, 58, 0, Math.PI * 2);
         else c.roundRect(x - 22, y - 22, 44, 44, 6);
         c.stroke();
         c.setLineDash([]);
       }
       const phase = sim.phase(node);
-      for (const lane of EXITS[node]) {
+      for (const lane of incoming[node]) {
         const direction = angle(lane);
-        const [sx, sy] = position(lane, stopLineInset(node));
-        // The incoming approach is across the centreline from the outgoing lane.
         const nx = -Math.sin(direction), ny = Math.cos(direction);
-        const stop = [sx - nx * 15, sy - ny * 15];
+        const stop = position(lane, lane.length - stopLineInset(roundabouts.has(node)));
         line(c, [stop[0] - nx * 5, stop[1] - ny * 5], [stop[0] + nx * 5, stop[1] + ny * 5], '#bbc4aa', 1);
-        const px = stop[0] - nx * 15, py = stop[1] - ny * 15;
-        if (isRoundabout(node)) {
-          c.save(); c.translate(px, py); c.rotate(direction + Math.PI / 2);
+        const px = stop[0] + nx * 15, py = stop[1] + ny * 15;
+        if (roundabouts.has(node)) {
+          c.save(); c.translate(px, py); c.rotate(direction - Math.PI / 2);
           c.fillStyle = '#ead6a0'; c.beginPath();
           c.moveTo(0, -5); c.lineTo(-5, 4); c.lineTo(5, 4); c.closePath(); c.fill();
           c.restore();
@@ -151,6 +173,64 @@ export class TownMap {
       }
       circle(c, x, lampY, 3.2, state === active ? palette[state] : off[state]);
     }
+  }
+
+  drawKirkland(c) {
+    const height = this.town.height;
+    c.beginPath();
+    c.moveTo(0, 0); c.lineTo(185, 0);
+    c.bezierCurveTo(225, 218, 275, 283, 391, 337);
+    c.bezierCurveTo(433, 392, 485, 426, 479, 520);
+    c.bezierCurveTo(476, 647, 519, 734, 536, height);
+    c.lineTo(0, height); c.closePath();
+    c.fillStyle = '#315f68'; c.fill();
+    c.strokeStyle = '#9cb3a0'; c.lineWidth = 2; c.stroke();
+
+    for (const [x, y, length] of [[166, 600, 300], [225, 669, 265], [273, 721, 225]]) {
+      line(c, [x, y], [x + length, y], '#af9a76', 6);
+      for (let stop = x + 23; stop < x + length - 20; stop += 40) {
+        line(c, [stop, y], [stop, y - 20], '#b7a782', 2);
+        roundRect(c, stop + 4, y - 19, 9, 16, 3, '#cbdcce');
+      }
+    }
+    label(c, 'LAKE WASHINGTON', 187, 398, '#b4d2c7', '600 16px monospace');
+    label(c, 'CITY DOCK', 289, 744, '#c1d8c9', '600 10px monospace');
+
+    for (const [x, y, w, h, name] of [
+      [470, 517, 148, 91, 'MARINA PARK'], [286, 241, 72, 66, 'HERITAGE PARK'],
+      [964, 413, 138, 177, 'PETER KIRK PARK'],
+    ]) {
+      roundRect(c, x, y, w, h, 13, '#557653');
+      line(c, [x + 10, y + h - 15], [x + w - 10, y + 16], '#9fa488', 4);
+      for (let i = 0; i < 8; i++) {
+        const tx = x + 12 + (i * 31) % (w - 24), ty = y + 11 + (i * 23) % (h - 22);
+        circle(c, tx + 2, ty + 2, 7, '#354f3b');
+        circle(c, tx, ty, 6.5, '#7b9666');
+      }
+      label(c, name, x + w / 2, y + h * 0.60, '#e9eed6', w < 90 ? 'bold 8px monospace' : 'bold 11px monospace');
+    }
+
+    const blocks = [
+      [376, 179, 138, 89], [567, 181, 102, 106], [751, 181, 168, 126],
+      [658, 410, 98, 60], [799, 413, 119, 57], [667, 516, 87, 84],
+      [796, 516, 125, 78], [669, 652, 86, 110], [797, 650, 124, 124],
+      [964, 651, 152, 116],
+    ];
+    const roofs = ['#a69379', '#93735c', '#8e9c91', '#aa806d'];
+    for (const [index, [x, y, w, h]] of blocks.entries()) {
+      roundRect(c, x, y, w, h, 7, '#4d6252');
+      const size = (w - 27) / 3;
+      for (let i = 0; i < 6; i++) {
+        const rx = x + 7 + i % 3 * (size + 5);
+        const ry = y + 7 + Math.floor(i / 3) * h / 2;
+        const depth = Math.min(h / 2 - 11, 28 + (index + i) % 4 * 4);
+        roundRect(c, rx + 3, ry + 3, size, depth, 3, '#35483d');
+        roundRect(c, rx, ry, size, depth, 3, roofs[(i + index) % roofs.length]);
+      }
+    }
+    label(c, 'DOWNTOWN', 853, 566, '#e7e8ca', 'bold 10px monospace');
+    label(c, 'KIRKLAND LIBRARY', 1042, 750, '#e7e8ca', 'bold 10px monospace');
+    label(c, 'N ↑', 1178, 72, '#d9e4cd', 'bold 15px monospace');
   }
 
   drawLandmarks(c) {
@@ -234,19 +314,20 @@ export class TownMap {
   }
 
   hit(event, sim) {
+    const { width: worldWidth, height, points, streets, roundabouts } = this.town;
     const box = this.canvas.getBoundingClientRect();
-    const x = (event.clientX - box.left) * WIDTH / box.width;
-    const y = (event.clientY - box.top) * HEIGHT / box.height;
-    const reach = Math.max(13, 10 * WIDTH / box.width);
+    const x = (event.clientX - box.left) * worldWidth / box.width;
+    const y = (event.clientY - box.top) * height / box.height;
+    const reach = Math.max(13, 10 * worldWidth / box.width);
     const nearest = sim.cars.map(car => {
       const [cx, cy] = pose(car);
       return { id: car.id, distance: Math.hypot(x - cx, y - cy) };
     }).sort((a, b) => a.distance - b.distance)[0];
     if (nearest.distance <= reach) return 'car:' + nearest.id;
-    const node = POINTS.findIndex(([px, py], index) => Math.hypot(x - px, y - py) < (isRoundabout(index) ? 66 : 32));
+    const node = points.findIndex(([px, py], index) => Math.hypot(x - px, y - py) < (roundabouts.has(index) ? 66 : 32));
     if (node >= 0) return 'node:' + node;
-    const street = STREETS.find(({ from, to }) => {
-      const [ax, ay] = POINTS[from], [bx, by] = POINTS[to];
+    const street = streets.find(({ from, to }) => {
+      const [ax, ay] = points[from], [bx, by] = points[to];
       const dx = bx - ax, dy = by - ay;
       const t = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy);
       return t >= 0 && t <= 1 && Math.hypot(x - ax - t * dx, y - ay - t * dy) < 35;

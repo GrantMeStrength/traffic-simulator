@@ -1,26 +1,59 @@
-import { DT, HEIGHT, isRoundabout, MPH, NAMES, POINTS, pose, ROUNDABOUT, Simulation, STREETS, WIDTH } from './simulation.mjs?v=green-flow-2';
-import { TownMap } from './map.mjs?v=iphone-1';
+import { DT, MPH, pose, Simulation } from './simulation.mjs?v=towns-1';
+import { TownMap } from './map.mjs?v=towns-1';
+import { MILLBROOK, TOWNS } from './towns.mjs?v=towns-1';
 
 const get = id => document.getElementById(id);
-let sim = new Simulation();
+const initialTown = new URL(location.href).searchParams.get('town');
+let town = TOWNS.find(candidate => candidate.id === initialTown) ?? MILLBROOK;
+const simulations = new Map();
+function simulationFor(town) {
+  if (!simulations.has(town.id)) simulations.set(town.id, new Simulation(town));
+  return simulations.get(town.id);
+}
+let sim = simulationFor(town);
 const canvas = get('map');
-const map = new TownMap(canvas);
+const map = new TownMap(canvas, town);
 const viewport = get('map-viewport');
 const selection = get('selection');
 const details = get('details');
 let running = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-let selected = 'node:' + ROUNDABOUT;
-
-selection.add(new Option('Select an object', ''));
+let selected = 'node:' + town.defaultNode;
+const townPicker = get('town');
+for (const choice of TOWNS) townPicker.add(new Option(choice.name, choice.id));
 function choices(name, options) {
   const group = document.createElement('optgroup');
   group.label = name;
   for (const [label, value] of options) group.append(new Option(label, value));
   selection.append(group);
 }
-choices('Junctions', NAMES.map((name, i) => [name, 'node:' + i]));
-choices('Road segments', STREETS.map(road => [road.name + ' · ' + road.segment, 'road:' + road.id]));
-choices('Cars', sim.cars.map(car => ['Car ' + car.id, 'car:' + car.id]));
+function updateTownControls() {
+  townPicker.value = town.id;
+  get('town-name').textContent = town.name;
+  document.title = town.name + ' · Traffic Simulator';
+  get('schematic').hidden = town.id !== 'kirkland';
+  get('roundabout-count').parentElement.hidden = town.roundabouts.size === 0;
+  get('yield-legend').hidden = town.roundabouts.size === 0;
+  selection.replaceChildren(new Option('Select an object', ''));
+  choices('Junctions', town.names.map((name, i) => [name, 'node:' + i]));
+  choices('Road segments', town.streets.map(road => [road.name + ' · ' + road.segment, 'road:' + road.id]));
+  choices('Cars', sim.cars.map(car => ['Car ' + car.id, 'car:' + car.id]));
+}
+
+townPicker.addEventListener('change', () => {
+  const next = TOWNS.find(candidate => candidate.id === townPicker.value);
+  if (!next || next === town) return;
+  town = next;
+  sim = simulationFor(town);
+  accumulator = 0;
+  map.setTown(town);
+  updateTownControls();
+  select('node:' + town.defaultNode);
+  setZoom(100);
+  const url = new URL(location.href);
+  if (town === MILLBROOK) url.searchParams.delete('town');
+  else url.searchParams.set('town', town.id);
+  history.replaceState(null, '', url);
+});
 
 function playback() {
   get('play').textContent = running ? 'Ⅱ  Pause' : '▶  Run';
@@ -76,13 +109,13 @@ function select(value) {
   const id = Number(key);
   get('inspect-selection').textContent = selection.selectedOptions[0]?.textContent ?? '';
   if (kind === 'road') {
-    const road = STREETS[id];
-    details.innerHTML = `<h3>${road.name}</h3><p>${NAMES[road.from]} → ${NAMES[road.to]}</p>` +
+    const road = town.streets[id];
+    details.innerHTML = `<h3>${road.name}</h3><p>${town.names[road.from]} → ${town.names[road.to]}</p>` +
       range('Speed limit', 'limit', sim.limits[id], 10, 45, 5, 'mph');
     bindRange('limit', 'mph', value => { sim.limits[id] = value; });
   } else if (kind === 'node') {
     const signal = sim.timings.get(id);
-    details.innerHTML = `<h3>${NAMES[id]}</h3>` + (isRoundabout(id) ?
+    details.innerHTML = `<h3>${town.names[id]}</h3>` + (town.roundabouts.has(id) ?
       '<p>Drivers yield to traffic already on the roundabout and wait for room to exit.</p>' : signal ? `<div class="phase"><span id="ew"></span><span id="ns"></span><span id="remaining"></span></div>` +
       range('East–west green', 'green-ew', signal.horizontal, 5, 50, 1, 's') +
       range('North–south green', 'green-ns', signal.vertical, 5, 50, 1, 's') :
@@ -136,14 +169,14 @@ function revealSelected() {
   const [kind, key] = selected.split(':');
   const id = Number(key);
   let point;
-  if (kind === 'node') point = POINTS[id];
+  if (kind === 'node') point = town.points[id];
   if (kind === 'road') {
-    const street = STREETS[id];
-    point = POINTS[street.from].map((value, axis) => (value + POINTS[street.to][axis]) / 2);
+    const street = town.streets[id];
+    point = town.points[street.from].map((value, axis) => (value + town.points[street.to][axis]) / 2);
   }
   if (kind === 'car') point = pose(sim.cars[id - 1]);
   if (!point) return;
-  const x = point[0] / WIDTH * canvas.clientWidth, y = point[1] / HEIGHT * canvas.clientHeight;
+  const x = point[0] / town.width * canvas.clientWidth, y = point[1] / town.height * canvas.clientHeight;
   if (x < viewport.scrollLeft + 20 || x > viewport.scrollLeft + viewport.clientWidth - 20) {
     viewport.scrollLeft = x - viewport.clientWidth / 2;
   }
@@ -226,7 +259,7 @@ get('play').addEventListener('click', () => {
   playback();
 });
 get('restart').addEventListener('click', () => { sim.reset(); select(selected); });
-get('reset-settings').addEventListener('click', () => { sim = new Simulation(); select(selected); });
+get('reset-settings').addEventListener('click', () => { sim = new Simulation(town); simulations.set(town.id, sim); select(selected); });
 new ResizeObserver(() => map.draw(sim, selected)).observe(canvas);
 
 let accumulator = 0, previous = performance.now(), lastRender = -Infinity, lastStats = -Infinity;
@@ -252,6 +285,7 @@ function frame(now) {
 }
 
 playback();
+updateTownControls();
 setZoom(100);
 select(selected);
 requestAnimationFrame(frame);

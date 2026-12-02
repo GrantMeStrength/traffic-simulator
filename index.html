@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Experiment with speed limits, signal timing, and breakdowns in a closed-loop town.">
+  <meta name="description" content="Experiment with speed limits, signal timing, and breakdowns in closed-loop towns.">
   <title>Millbrook · Traffic Simulator</title>
-  <link rel="stylesheet" href="./style.css?v=iphone-1">
-  <script type="module" src="./app.mjs?v=iphone-1"></script>
+  <link rel="stylesheet" href="./style.css?v=towns-1">
+  <script type="module" src="./app.mjs?v=towns-1"></script>
 </head>
 <body>
   <main class="shell">
     <header class="masthead">
-      <div><p class="eyebrow">TRAFFIC SIMULATOR</p><h1>Millbrook<span>.</span></h1></div>
+      <div><p class="eyebrow">TRAFFIC SIMULATOR</p><h1><span id="town-name">Millbrook</span><span>.</span></h1></div>
       <div class="playback" aria-label="Simulation controls">
+        <label class="rate town-picker">Town <select id="town" aria-label="Town"></select></label>
         <button id="play" class="primary" type="button">Ⅱ &nbsp; Pause</button>
         <label class="rate">Speed
           <select id="rate" aria-label="Simulation speed">
@@ -40,11 +41,12 @@
         <div class="map-footer">
           <span><i class="signal-key"></i> Signal</span>
           <span><i class="stop-key"></i> All-way stop</span>
-          <span><i class="yield-key"></i> Yield</span>
+          <span id="yield-legend"><i class="yield-key"></i> Yield</span>
           <span><i class="incident-key"></i> Breakdown</span>
           <span class="mouse-hint">Click to inspect. Drag or scroll when zoomed in.</span>
           <span class="touch-hint">Tap to select. Pinch to zoom, swipe to pan.</span>
         </div>
+        <p id="schematic" class="schematic" hidden>Simplified downtown Kirkland. Roads, speeds, and signals are for simulation.</p>
         <a class="map-inspect" href="#inspector"><span>Inspector</span><span id="inspect-selection"></span><span aria-hidden="true">↓</span></a>
       </section>
       <aside aria-label="Traffic statistics and controls">
